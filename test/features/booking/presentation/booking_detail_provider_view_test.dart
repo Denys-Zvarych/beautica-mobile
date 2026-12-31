@@ -1252,10 +1252,10 @@ void main() {
         _booking(clientAvgRating: 4.7, clientReviewCount: 12),
         role: UserRole.independentMaster,
       );
-      expect(find.descendant(of: strip, matching: find.text('4.7')), findsOne);
+      expect(find.descendant(of: strip, matching: find.text('4,7')), findsOne);
       expect(find.descendant(of: strip, matching: find.text('(12)')), findsOne);
       final double figureX = tester
-          .getTopLeft(find.descendant(of: strip, matching: find.text('4.7')))
+          .getTopLeft(find.descendant(of: strip, matching: find.text('4,7')))
           .dx;
       final double countX = tester
           .getTopLeft(find.descendant(of: strip, matching: find.text('(12)')))
@@ -1278,7 +1278,7 @@ void main() {
         );
         expect(find.descendant(of: strip, matching: find.text('—')), findsOne);
         expect(
-          find.descendant(of: strip, matching: find.text('0.0')),
+          find.descendant(of: strip, matching: find.text('0,0')),
           findsNothing,
         );
       },
@@ -1337,7 +1337,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: strip, matching: find.text('4.6')),
+        find.descendant(of: strip, matching: find.text('4,6')),
         findsOneWidget,
       );
       final AppLocalizations l10n = _l10n(tester);
@@ -1345,7 +1345,7 @@ void main() {
         tester.getSemantics(strip).label,
         l10n.bookingDetailClientRatedSemantics(
           walkIn,
-          '4.6',
+          '4,6',
           l10n.salonReviewCountLabel(3),
         ),
       );
@@ -1374,7 +1374,7 @@ void main() {
         role: UserRole.independentMaster,
       );
       expect(
-        find.descendant(of: strip, matching: find.text('4.2')),
+        find.descendant(of: strip, matching: find.text('4,2')),
         findsOneWidget,
       );
     });

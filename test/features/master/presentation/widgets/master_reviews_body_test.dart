@@ -46,6 +46,7 @@ import 'package:beautica_mobile/features/moderation/presentation/widgets/report_
 import 'package:beautica_mobile/features/review/presentation/widgets/rating_summary_card.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/features/review/presentation/widgets/review_card.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/skeleton_shimmer.dart';
 import 'package:flutter/material.dart';
@@ -145,7 +146,7 @@ void main() {
       final Text avg = tester.widget<Text>(
         find.byKey(const Key('master-review-summary-average')),
       );
-      expect(avg.data, '2.0');
+      expect(avg.data, '2,0');
       expect(find.byKey(Key('master-review-${review.id}')), findsOneWidget);
     });
   });
@@ -328,7 +329,7 @@ void main() {
         final Text avg = tester.widget<Text>(
           find.byKey(const Key('master-review-summary-average')),
         );
-        expect(avg.data, _summaryB.avgRating!.toStringAsFixed(1));
+        expect(avg.data, ratingText(_summaryB.avgRating!, 'uk'));
 
         // … A's data — the AUTHENTICATED session's own master — never leaks
         // in, even though A's providers were also stubbed and available.

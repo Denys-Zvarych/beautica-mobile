@@ -7,8 +7,8 @@
 import 'package:flutter/material.dart';
 
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
-import 'package:beautica_mobile/features/clients/presentation/widgets/client_card_text.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/rating_star.dart';
 
 class RatingReadout extends StatelessWidget {
@@ -42,7 +42,7 @@ class RatingReadout extends StatelessWidget {
         const SizedBox(width: 3),
         Flexible(
           child: Text(
-            '${formatClientRatingAvg(avg)} · ${l10n.clientRatingCount(count)}',
+            '${ratingText(avg, l10n.localeName)} · ${l10n.clientRatingCount(count)}',
             style: VelvetText.bodyStrong14,
           ),
         ),

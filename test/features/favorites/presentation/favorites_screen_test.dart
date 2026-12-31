@@ -93,8 +93,8 @@ void main() {
       // but bound nothing would pass a bare `findsOneWidget` on the key alone.
       expect(find.text('Marta Honchar'), findsOneWidget);
       expect(find.text('Crystal Room'), findsOneWidget);
-      expect(find.text('4.7'), findsOneWidget);
-      expect(find.text('5.0'), findsOneWidget);
+      expect(find.text('4,7'), findsOneWidget);
+      expect(find.text('5,0'), findsOneWidget);
     });
 
     testWidgets('EMPTY: the nothing-saved state and its search CTA', (

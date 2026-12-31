@@ -6,7 +6,7 @@
 // two derivations RETURN. Neither proves the returned null reaches the screen
 // as «—»: a factory that computes `displayRating` correctly and then hands
 // `MasterRatingReadout` the RAW `avgRating` would pass both unit suites and
-// still print «0.0» to the client. That wiring — factory → readout → glyph —
+// still print «0,0» to the client. That wiring — factory → readout → glyph —
 // is the whole of the reported bug's display half, and it is only observable
 // here.
 //
@@ -95,7 +95,7 @@ Future<void> _pumpStrip(WidgetTester tester, Widget strip) async {
 
 void main() {
   group('MasterStrip.fromMaster — the Master-side fold reaches the glyph', () {
-    testWidgets('a null avgRating renders the em-dash, never «0.0»', (
+    testWidgets('a null avgRating renders the em-dash, never «0,0»', (
       tester,
     ) async {
       await _pumpStrip(
@@ -108,14 +108,14 @@ void main() {
 
       expect(find.text(MasterStrip.noRatingLabel), findsOneWidget);
       expect(
-        find.text('0.0'),
+        find.text('0,0'),
         findsNothing,
         reason: 'an unreviewed master must never be shown zero stars',
       );
     });
 
     testWidgets('a stale 0.0 avgRating WITH a non-zero count still renders the '
-        'em-dash — the count-only guard would have printed «0.0» here', (
+        'em-dash — the count-only guard would have printed «0,0» here', (
       tester,
     ) async {
       await _pumpStrip(
@@ -127,7 +127,7 @@ void main() {
       );
 
       expect(find.text(MasterStrip.noRatingLabel), findsOneWidget);
-      expect(find.text('0.0'), findsNothing);
+      expect(find.text('0,0'), findsNothing);
     });
 
     testWidgets('a known-zero reviewCount renders the em-dash even with a '
@@ -141,10 +141,10 @@ void main() {
       );
 
       expect(find.text(MasterStrip.noRatingLabel), findsOneWidget);
-      expect(find.text('4.8'), findsNothing);
+      expect(find.text('4,8'), findsNothing);
     });
 
-    testWidgets('a LEGITIMATE low rating (1.00) renders «1.0» — it is a real '
+    testWidgets('a LEGITIMATE low rating (1.00) renders «1,0» — it is a real '
         'score, not an artefact, and must survive the fold', (tester) async {
       await _pumpStrip(
         tester,
@@ -154,7 +154,7 @@ void main() {
         ),
       );
 
-      expect(find.text('1.0'), findsOneWidget);
+      expect(find.text('1,0'), findsOneWidget);
       expect(
         find.text(MasterStrip.noRatingLabel),
         findsNothing,
@@ -178,7 +178,7 @@ void main() {
       );
 
       expect(find.text(MasterStrip.noRatingLabel), findsOneWidget);
-      expect(find.text('0.0'), findsNothing);
+      expect(find.text('0,0'), findsNothing);
     });
 
     testWidgets('a stale 0.0 average with an ABSENT count renders the em-dash '
@@ -191,7 +191,7 @@ void main() {
       );
 
       expect(find.text(MasterStrip.noRatingLabel), findsOneWidget);
-      expect(find.text('0.0'), findsNothing);
+      expect(find.text('0,0'), findsNothing);
     });
 
     testWidgets('a known-zero count renders the em-dash and suppresses the '
@@ -207,7 +207,7 @@ void main() {
       expect(find.text('(0)'), findsNothing);
     });
 
-    testWidgets('a LEGITIMATE low rating (1.00) renders «1.0» on a booking '
+    testWidgets('a LEGITIMATE low rating (1.00) renders «1,0» on a booking '
         'surface too', (tester) async {
       await _pumpStrip(
         tester,
@@ -216,7 +216,7 @@ void main() {
         ),
       );
 
-      expect(find.text('1.0'), findsOneWidget);
+      expect(find.text('1,0'), findsOneWidget);
       expect(find.text(MasterStrip.noRatingLabel), findsNothing);
       expect(find.text('(2)'), findsOneWidget);
     });
@@ -232,7 +232,7 @@ void main() {
       );
 
       expect(
-        find.text('4.9'),
+        find.text('4,9'),
         findsOneWidget,
         reason:
             'null count means UNKNOWN on the booking wire. Suppressing here '
@@ -256,7 +256,7 @@ void main() {
         ),
       );
 
-      expect(find.text('4.9'), findsOneWidget);
+      expect(find.text('4,9'), findsOneWidget);
       expect(find.text('(24)'), findsOneWidget);
     });
   });
@@ -268,7 +268,7 @@ void main() {
   // DIFFERENT guard from the other two — count-only, because
   // `SalonMasterSchedule.avgRating` is already null-when-unrated on the wire
   // — and it was shipped untested. Same bug class as the reported one: a
-  // salon master with no reviews rendering «0.0».
+  // salon master with no reviews rendering «0,0».
   group('MasterStrip.fromSchedule — the salon roster fold', () {
     SalonMasterSchedule schedule({
       required double? avgRating,
@@ -295,7 +295,7 @@ void main() {
       );
 
       expect(find.text(MasterStrip.noRatingLabel), findsOneWidget);
-      expect(find.text('4.7'), findsNothing);
+      expect(find.text('4,7'), findsNothing);
     });
 
     testWidgets('a null avgRating renders the em-dash', (tester) async {
@@ -308,7 +308,7 @@ void main() {
       );
 
       expect(find.text(MasterStrip.noRatingLabel), findsOneWidget);
-      expect(find.text('0.0'), findsNothing);
+      expect(find.text('0,0'), findsNothing);
     });
 
     testWidgets('a LEGITIMATE low rating (1.00) survives on the roster too', (
@@ -322,7 +322,7 @@ void main() {
         ),
       );
 
-      expect(find.text('1.0'), findsOneWidget);
+      expect(find.text('1,0'), findsOneWidget);
       expect(find.text('(4)'), findsOneWidget);
       expect(find.text(MasterStrip.noRatingLabel), findsNothing);
     });

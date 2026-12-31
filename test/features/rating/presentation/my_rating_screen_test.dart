@@ -31,7 +31,7 @@
 //   7. Rated state passes the fetched distribution through to
 //      RatingSummaryCard unchanged, and never renders a ReviewCard/comment
 //      list.
-//   8. Average value text: "4.7" rendered for avgRating 4.7.
+//   8. Average value text: "4,7" rendered for avgRating 4.7.
 //   9. Rated state renders the review-count line (l10n.myRatingReviewCount) via
 //      RatingSummaryCard's countLabel.
 //  10. Loading state renders a spinner.
@@ -170,14 +170,14 @@ void main() {
       );
     });
 
-    testWidgets('shows "4.7" value text', (tester) async {
+    testWidgets('shows "4,7" value text', (tester) async {
       await _pump(tester, rating: rated);
       await tester.pumpAndSettle();
 
       expect(
-        find.text('4.7'),
+        find.text('4,7'),
         findsOneWidget,
-        reason: 'RatingSummaryCard must render "4.7" for avgRating = 4.7',
+        reason: 'RatingSummaryCard must render "4,7" for avgRating = 4.7',
       );
     });
 
@@ -854,7 +854,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const Key('my_rating_display')), findsOneWidget);
-      expect(find.text('4.3'), findsOneWidget);
+      expect(find.text('4,3'), findsOneWidget);
       expect(find.text(_l10n(tester).myRatingReviewCount(3)), findsOneWidget);
       expect(find.textContaining(comment), findsNothing);
       expect(find.byType(ReviewCard), findsNothing);

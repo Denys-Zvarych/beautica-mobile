@@ -503,7 +503,7 @@ void main() {
                 find.byKey(const Key('salon-staff-profile-rating-value')),
               )
               .data,
-          '4.8',
+          '4,8',
         );
         expect(
           tester

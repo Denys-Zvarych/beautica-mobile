@@ -701,7 +701,7 @@ void main() {
 
       final Finder m1Row = find.byKey(const Key('salon_booking_master_row_m1'));
       expect(
-        find.descendant(of: m1Row, matching: find.text('4.9')),
+        find.descendant(of: m1Row, matching: find.text('4,9')),
         findsOneWidget,
         reason:
             "MasterStrip(showRating: true) must render m1's own "
@@ -717,7 +717,7 @@ void main() {
 
       final Finder m2Row = find.byKey(const Key('salon_booking_master_row_m2'));
       expect(
-        find.descendant(of: m2Row, matching: find.text('5.0')),
+        find.descendant(of: m2Row, matching: find.text('5,0')),
         findsOneWidget,
       );
       expect(

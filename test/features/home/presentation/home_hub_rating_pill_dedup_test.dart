@@ -99,7 +99,7 @@ void main() {
 
         expect(find.byType(MyRatingStatCard), findsOneWidget);
         expect(
-          find.text('4.7'),
+          find.text('4,7'),
           findsOneWidget,
           reason:
               'the pill must render avgRating from myRatingProvider — the same '

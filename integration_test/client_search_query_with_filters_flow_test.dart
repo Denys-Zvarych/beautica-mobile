@@ -35,6 +35,7 @@
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/discovery/domain/search_filters.dart';
 import 'package:beautica_mobile/features/discovery/presentation/search_results_screen.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -263,6 +264,74 @@ void main() {
             'the CLIENT search journey must not touch GET /masters/me '
             '(403 decoupling regression)',
       );
+    },
+    timeout: const Timeout(Duration(seconds: 120)),
+  );
+
+  testWidgets(
+    'a word without a hit: «Очистити пошук» shows results with the same filters',
+    (tester) async {
+      // One master that only the word «манікюр» (or no word) finds; its city,
+      // category and price pass the filters below.
+      final fb = FakeBackend()
+        ..currentRole = UserRole.client
+        ..seedSearchCatalog(
+          masters: <Map<String, dynamic>>[
+            <String, dynamic>{
+              'masterId': 'master-aaa',
+              'firstName': 'Марія',
+              'lastName': 'Іванюк',
+              'minEffectivePrice': 100000,
+              '_text': 'манікюр',
+              '_cityId': 'city-kyiv',
+              '_category': 'NAILS',
+            },
+          ],
+          salons: <Map<String, dynamic>>[],
+        );
+      await AppHarness.boot(tester, fb);
+      await AppHarness.loginAs(tester, fb, UserRole.client);
+      // fixed-wait-ok: real-async boot; no single pump-until condition exists.
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await tester.tap(find.byKey(const Key('client-nav-search-center')));
+      // fixed-wait-ok: multi-endpoint fan-out precedes an interactive screen.
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+
+      await assembleAndPush(tester, term: 'абвгд');
+      final SearchFilters filters = receivedFilters(tester);
+      expect(
+        find.text(
+          lookupAppLocalizations(const Locale('uk')).searchResultsEmptyQuery,
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('results_empty_action')));
+      await settleResults(tester);
+
+      expect(find.byKey(const Key('results_empty')), findsNothing);
+      expect(find.byKey(const Key('master_card_master-aaa')), findsOne);
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: find.byKey(const Key('search_query_field')),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .controller
+            .text,
+        isEmpty,
+      );
+      for (final Map<String, dynamic>? sent in <Map<String, dynamic>?>[
+        fb.lastSearchMastersQueryMap,
+        fb.lastSearchSalonsQueryMap,
+      ]) {
+        expect(sent!['q'], isNull);
+        expect(sent['location.cityId'], 'city-kyiv');
+        expect(sent['category'], filters.categoryKey);
+        expectPriceBounds(sent, filters, 'search');
+      }
     },
     timeout: const Timeout(Duration(seconds: 120)),
   );

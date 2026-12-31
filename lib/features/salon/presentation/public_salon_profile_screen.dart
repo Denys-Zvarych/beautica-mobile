@@ -54,6 +54,7 @@ import 'package:beautica_mobile/features/review/presentation/review_surface_inva
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/utils/instagram_url.dart';
 import 'package:beautica_mobile/shared/utils/open_external_uri.dart';
 import 'package:beautica_mobile/shared/widgets/contact_tile.dart';
@@ -1196,7 +1197,10 @@ class _MastersTabState extends State<_MastersTab> {
                 name: master.firstName,
                 role: role,
                 ratingLabel: master.reviewCount > 0
-                    ? (master.avgRating?.toStringAsFixed(1) ?? '—')
+                    ? (switch (master.avgRating) {
+                        final double r => ratingText(r, l10n.localeName),
+                        null => '—',
+                      })
                     : '—',
                 avatarIndex: i,
                 imageUrl: master.avatarUrl,

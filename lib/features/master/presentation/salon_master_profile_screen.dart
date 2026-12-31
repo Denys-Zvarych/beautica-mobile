@@ -108,6 +108,7 @@ import 'package:beautica_mobile/features/salon/domain/salon.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/add_link.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/notification_bell_button.dart';
@@ -520,7 +521,10 @@ class _SalonMasterProfileBody extends StatelessWidget {
                         showLabel: false,
                       ),
                       value: hasReviews
-                          ? (master.displayRating?.toStringAsFixed(1) ?? '—')
+                          ? (switch (master.displayRating) {
+                              final double r => ratingText(r, l10n.localeName),
+                              null => '—',
+                            })
                           : '—',
                       caption: l10n.masterRatingLabel,
                       valueKey: const Key('salon-master-profile-rating-value'),

@@ -149,7 +149,7 @@ void main() {
       expect(clientRow('u-oksana'), findsOneWidget);
       // i18n-finder-ok: asserts the exact approved UA copy / data value
       expect(find.text('Оксана Мельник'), findsOneWidget);
-      expect(find.text('4.9'), findsOneWidget);
+      expect(find.text('4,9'), findsOneWidget);
       // The row's short dates by key; the values pin the approved format.
       expect(
         tester

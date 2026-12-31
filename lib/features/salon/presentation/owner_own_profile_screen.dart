@@ -87,6 +87,7 @@ import 'package:beautica_mobile/features/services/domain/category_slug.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/notification_bell_button.dart';
 import 'package:beautica_mobile/shared/widgets/profile_tab_bar.dart';
@@ -791,7 +792,10 @@ class _OwnerStatsRow extends StatelessWidget {
                 size: 18,
                 showLabel: false,
               ),
-              value: rating?.toStringAsFixed(1) ?? StatTile.noDataGlyph,
+              value: switch (rating) {
+                final double r => ratingText(r, l10n.localeName),
+                null => StatTile.noDataGlyph,
+              },
               caption: l10n.masterRatingLabel,
               valueKey: const Key('owner-own-profile-rating-value'),
             ),

@@ -56,6 +56,7 @@ import 'package:beautica_mobile/features/clients/presentation/widgets/client_pic
 import 'package:beautica_mobile/features/salon/presentation/salon_bookings_screen.dart';
 import 'package:beautica_mobile/features/salon/presentation/salon_shell_screen.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -279,7 +280,7 @@ Finder _inReadout(Finder card, String text) => find.descendant(
 void _expectPickedIdentity(WidgetTester tester, Finder card) {
   expect(card, findsOneWidget);
   expect(renderedImageUrls(tester, within: card), <String>[_kPickedAvatar]);
-  expect(_inReadout(card, _kPickedRating.toStringAsFixed(1)), findsOneWidget);
+  expect(_inReadout(card, ratingText(_kPickedRating, 'uk')), findsOneWidget);
   expect(_inReadout(card, '($_kPickedRatingCount)'), findsOneWidget);
 }
 

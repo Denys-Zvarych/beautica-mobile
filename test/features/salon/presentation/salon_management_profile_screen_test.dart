@@ -2829,7 +2829,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: master, matching: find.text('4.9')),
+        find.descendant(of: master, matching: find.text('4,9')),
         findsOneWidget,
       );
       expect(

@@ -79,6 +79,7 @@ import 'package:beautica_mobile/features/discovery/presentation/widgets/result_a
 import 'package:beautica_mobile/features/discovery/presentation/widgets/result_card_text.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/formatters/address_lines.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/master_mark.dart';
 import 'package:beautica_mobile/shared/widgets/raised_card_shell.dart';
 import 'package:beautica_mobile/shared/widgets/salon_affiliation_line.dart';
@@ -162,7 +163,7 @@ class RatingReadout extends StatelessWidget {
   /// every unrated row — and with most rows unrated, the star column would
   /// visibly wobble down a scrolling list. Pinning the slot keeps every star in
   /// the list on one vertical line whatever the row holds. Every rated value is
-  /// exactly three glyphs via `toStringAsFixed(1)`, so centring them is
+  /// exactly three glyphs via `ratingText`, so centring them is
   /// visually identical to flushing them; the dash then lands under where the
   /// decimal point would be — the optical centre of the quantity it stands in
   /// for, rather than pretending to be one of its digits.
@@ -197,7 +198,12 @@ class RatingReadout extends StatelessWidget {
               // raw-ui-string-ok: a numeral and an en dash — a typographic
               // mark, not translatable copy. The spoken equivalent is
               // localised on the card's Semantics label.
-              rated ? rating!.toStringAsFixed(1) : _noValue,
+              rated
+                  ? ratingText(
+                      rating!,
+                      Localizations.localeOf(context).languageCode,
+                    )
+                  : _noValue,
               textAlign: TextAlign.center,
               // The unrated pair dims as a UNIT so it reads as one inactive
               // slot rather than a bright star missing its number.

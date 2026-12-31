@@ -29,6 +29,7 @@ import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/presentation/master_role_label.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart'
     show PhotoViewerReport;
 
@@ -245,7 +246,7 @@ class MasterStrip extends StatelessWidget {
     final double? rating = avgRating;
     final String ratingLabel = rating == null
         ? noRatingLabel
-        : rating.toStringAsFixed(1);
+        : ratingText(rating, l10n.localeName);
 
     final String semanticsLabel = showRating
         ? l10n.bookingSummaryMasterSemantics(
@@ -347,7 +348,10 @@ class MasterRatingReadout extends StatelessWidget {
         Text(
           rating == null
               ? MasterStrip.noRatingLabel
-              : rating.toStringAsFixed(1),
+              : ratingText(
+                  rating,
+                  Localizations.localeOf(context).languageCode,
+                ),
           style: compact
               ? VelvetText.timelineColumnRating
               : VelvetText.bodyStrong14.copyWith(color: fade(BrandColors.text)),

@@ -63,7 +63,7 @@ void main() {
 
       expect(
         tester.widget<Text>(find.byKey(const Key('rating-value'))).data,
-        '4.8',
+        '4,8',
       );
     });
 
@@ -81,7 +81,7 @@ void main() {
 
       expect(
         tester.widget<Text>(find.byKey(const Key('rating-value'))).data,
-        '4.8',
+        '4,8',
       );
     });
 
@@ -154,7 +154,7 @@ void main() {
         ),
       );
 
-      expect(tester.widget<Text>(find.byKey(const Key('r'))).data, '4.8');
+      expect(tester.widget<Text>(find.byKey(const Key('r'))).data, '4,8');
       expect(
         tester.widget<Text>(find.byKey(const Key('c'))).data,
         contains('12'),
@@ -168,7 +168,7 @@ void main() {
       );
 
       expect(tester.takeException(), isNull);
-      expect(find.text('4.8'), findsOneWidget);
+      expect(find.text('4,8'), findsOneWidget);
     });
   });
 }

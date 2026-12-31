@@ -71,6 +71,7 @@ import 'package:beautica_mobile/features/master/presentation/public_master_revie
 import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/widgets/profile_tab_bar.dart';
 import 'package:flutter/material.dart';
@@ -811,7 +812,7 @@ void main() {
       );
       expect(
         avg.data,
-        FakeBackend.kPublicMasterAvgRatingBeforeReview.toStringAsFixed(1),
+        ratingText(FakeBackend.kPublicMasterAvgRatingBeforeReview, 'uk'),
         reason: 'the summary average must bind from the real response data',
       );
     },

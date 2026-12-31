@@ -85,6 +85,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/formatters/address_lines.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/utils/instagram_url.dart';
 import 'package:beautica_mobile/shared/utils/open_external_uri.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
@@ -659,7 +660,10 @@ class _PublicProfileBody extends StatelessWidget {
                         size: 18,
                         showLabel: false,
                       ),
-                      value: master.displayRating?.toStringAsFixed(1) ?? '—',
+                      value: switch (master.displayRating) {
+                        final double r => ratingText(r, l10n.localeName),
+                        null => '—',
+                      },
                       caption: l10n.masterRatingLabel,
                       valueKey: const Key('public-master-profile-rating-value'),
                       onTap: () => onSelectTab(MasterProfileTab.reviews.index),

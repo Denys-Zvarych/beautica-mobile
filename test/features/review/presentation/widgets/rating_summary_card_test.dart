@@ -36,7 +36,7 @@ void main() {
     );
 
     final Text avg = tester.widget<Text>(find.byKey(_avgKey));
-    expect(avg.data, '4.3'); // toStringAsFixed(1) rounds 4.25 → 4.3
+    expect(avg.data, '4,3'); // toStringAsFixed(1) rounds 4.25 → 4.3
   });
 
   testWidgets('renders «—» when avgRating is null (zero reviews)', (

@@ -389,7 +389,7 @@ void main() {
 
       final Finder card = find.byKey(const Key('leave-review-master-card'));
       expect(
-        find.descendant(of: card, matching: find.text('4.9')),
+        find.descendant(of: card, matching: find.text('4,9')),
         findsOneWidget,
         reason:
             'this screen was a dead end for ratings — a client about to write '
@@ -421,7 +421,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: card, matching: find.text('0.0')),
+        find.descendant(of: card, matching: find.text('0,0')),
         findsNothing,
         reason: 'the exact artefact Phase 240 exists to remove',
       );

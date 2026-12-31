@@ -107,7 +107,7 @@ void main() {
       await _pump(tester, _booking(clientId: 'c1', avg: 4.8, count: 5));
       expect(_strip, findsOneWidget);
       expect(_inStrip(find.text('$_first $_last')), findsOneWidget);
-      expect(_inStrip(find.text('4.8')), findsOneWidget);
+      expect(_inStrip(find.text('4,8')), findsOneWidget);
       expect(_inStrip(find.textContaining(_service)), findsOneWidget);
     });
 
@@ -115,7 +115,7 @@ void main() {
       tester,
     ) async {
       await _pump(tester, _booking(avg: 4.2, count: 3));
-      expect(_inStrip(find.text('4.2')), findsOneWidget);
+      expect(_inStrip(find.text('4,2')), findsOneWidget);
     });
 
     testWidgets('an unrated client shows «—»', (tester) async {

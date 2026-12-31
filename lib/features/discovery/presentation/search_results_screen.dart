@@ -45,6 +45,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/features/location/domain/settlement.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/formatters/uk_calendar.dart';
 import 'package:beautica_mobile/shared/time/client_booking_horizon.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
@@ -63,7 +64,6 @@ import '../domain/search_result_item.dart';
 import '../domain/search_suggestion.dart';
 import 'search_date_label.dart';
 import 'search_suggestions_provider.dart';
-import 'search_rating_label.dart';
 import 'state/search_filters_controller.dart';
 import 'widgets/location_sheet.dart';
 import 'widgets/master_result_card.dart';
@@ -298,6 +298,13 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
     _shortSubmitted.value = false;
     _textDirty = false;
     _controller.setQuery('');
+  }
+
+  /// «Очистити пошук» of the empty state: what the cross in the field does,
+  /// and the focus goes (phase 783 D2).
+  void _onClearSearch() {
+    _onQueryCleared();
+    FocusManager.instance.primaryFocus?.unfocus();
   }
 
   void _onPickSuggestion(SearchSuggestion suggestion) {
@@ -587,36 +594,52 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
     );
   }
 
-  /// The empty state. With a rating chosen it offers to drop it (phase 767 D9),
-  /// else with a date chosen to drop that (phase 762 D9).
+  /// The empty state with one reason (phase 783 D1), in this order: rating
+  /// (767 D9), date (762 D9), the searched text, the other filters. With
+  /// nothing chosen there is none.
   Widget _empty() {
     final DateTime? from = _filters.dateFrom;
     final AppLocalizations l10n = AppLocalizations.of(context);
+    final (String?, String?, VoidCallback?) reason;
     if (_filters.minRating != null) {
-      return SingleChildScrollView(
-        child: ResultsEmpty(
-          message: from == null
-              ? l10n.searchResultsEmptyRating
-              : from == _filters.dateTo
-              ? l10n.searchResultsEmptyRatingDay
-              : l10n.searchResultsEmptyRatingPeriod,
-          actionLabel: l10n.searchResultsRemoveRating,
-          onAction: () => _controller.setMinRating(null),
-          onEditFilters: _openFilters,
-        ),
+      reason = (
+        from == null
+            ? l10n.searchResultsEmptyRating
+            : from == _filters.dateTo
+            ? l10n.searchResultsEmptyRatingDay
+            : l10n.searchResultsEmptyRatingPeriod,
+        l10n.searchResultsRemoveRating,
+        () => _controller.setMinRating(null),
       );
-    }
-    if (from == null) return ResultsEmpty(onEditFilters: _openFilters);
-    return SingleChildScrollView(
-      child: ResultsEmpty(
-        message: from == _filters.dateTo
+    } else if (from != null) {
+      reason = (
+        from == _filters.dateTo
             ? l10n.searchResultsEmptyDay
             : l10n.searchResultsEmptyPeriod,
-        actionLabel: l10n.searchResultsRemoveDate,
-        onAction: _controller.clearDates,
-        onEditFilters: _openFilters,
-      ),
+        l10n.searchResultsRemoveDate,
+        _controller.clearDates,
+      );
+    } else if (_filters.query != null) {
+      reason = (
+        l10n.searchResultsEmptyQuery,
+        l10n.searchQueryClear,
+        _onClearSearch,
+      );
+    } else if (_filters.activeFilterCount > 0) {
+      reason = (l10n.searchResultsEmptyFilters, null, null);
+    } else {
+      reason = (null, null, null);
+    }
+    final (String? message, String? actionLabel, VoidCallback? onAction) =
+        reason;
+    final ResultsEmpty block = ResultsEmpty(
+      message: message,
+      actionLabel: actionLabel,
+      onAction: onAction,
+      onEditFilters: _openFilters,
     );
+    // With a reason the block stands at the top of the list area and scrolls.
+    return message == null ? block : SingleChildScrollView(child: block);
   }
 
   /// All four AsyncValue states stay explicit. The one deviation from a plain
@@ -776,7 +799,7 @@ class _HeaderHost extends ConsumerWidget {
     if (rating != null) {
       chips.add((
         id: 'rating',
-        label: l10n.searchRatingChip(searchRatingNumber(l10n, rating)),
+        label: l10n.searchRatingChip(ratingText(rating, l10n.localeName)),
         onRemove: () => ref
             .read(searchFiltersControllerProvider.notifier)
             .setMinRating(null),

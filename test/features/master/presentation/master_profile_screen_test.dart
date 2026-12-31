@@ -910,7 +910,7 @@ void main() {
         findsOneWidget,
       );
       // Rating formatted to 1 decimal place.
-      expect(find.text('4.8'), findsOneWidget);
+      expect(find.text('4,8'), findsOneWidget);
       // Review count as integer string.
       expect(find.text('42'), findsOneWidget);
     });
@@ -969,7 +969,7 @@ void main() {
               .data,
           isNot('0'),
         );
-        expect(find.text('0.0'), findsNothing);
+        expect(find.text('0,0'), findsNothing);
       },
     );
 
@@ -1006,7 +1006,7 @@ void main() {
 
         expect(
           ratingText.data,
-          '4.5',
+          '4,5',
           reason: 'Rating tile must show formatted value when reviewCount > 0',
         );
         expect(

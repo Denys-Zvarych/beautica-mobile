@@ -48,6 +48,7 @@ import 'package:beautica_mobile/features/booking/presentation/widgets/booking_su
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -1443,11 +1444,11 @@ void main() {
         // `!` is deliberate: the fixture defines a non-null rating, and this
         // assertion must stay strict — falling back to the `—` placeholder
         // here would let a regression that drops the rating pass silently.
-        final String ratingLabel = _kMaster.avgRating!.toStringAsFixed(1);
+        final String ratingLabel = ratingText(_kMaster.avgRating!, 'uk');
         expect(
           find.descendant(of: masterStrip, matching: find.text(ratingLabel)),
           findsOneWidget,
-          reason: 'showRating:true must render avgRating.toStringAsFixed(1)',
+          reason: 'showRating:true must render avgRating through ratingText',
         );
 
         expect(
@@ -2066,7 +2067,7 @@ void main() {
         // `!` is deliberate: the fixture defines a non-null rating, and this
         // assertion must stay strict — falling back to the `—` placeholder
         // here would let a regression that drops the rating pass silently.
-        final String ratingLabel = _kMaster.avgRating!.toStringAsFixed(1);
+        final String ratingLabel = ratingText(_kMaster.avgRating!, 'uk');
         expect(
           find.descendant(of: masterStrip, matching: find.text(ratingLabel)),
           findsOneWidget,

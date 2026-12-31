@@ -48,6 +48,7 @@
 
 import 'dart:async';
 
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/edge_fade.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
@@ -64,7 +65,6 @@ import 'package:beautica_mobile/features/discovery/domain/search_filters.dart';
 import 'package:beautica_mobile/features/discovery/domain/search_suggestion.dart';
 import 'package:beautica_mobile/features/discovery/domain/search_suggestions.dart';
 import 'package:beautica_mobile/features/discovery/presentation/search_filters_screen.dart';
-import 'package:beautica_mobile/features/discovery/presentation/search_rating_label.dart';
 import 'package:beautica_mobile/features/discovery/presentation/search_suggestions_provider.dart';
 import 'package:beautica_mobile/features/discovery/presentation/state/search_filters_controller.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/category_rail.dart';
@@ -2040,7 +2040,7 @@ void main() {
       expect(find.text(l10n.searchRatingAny), findsOneWidget);
       for (final double floor in kSearchRatingFloors) {
         expect(
-          find.text(l10n.searchRatingFrom(searchRatingNumber(l10n, floor))),
+          find.text(l10n.searchRatingFrom(ratingText(floor, l10n.localeName))),
           findsOneWidget,
         );
       }
@@ -2157,9 +2157,9 @@ void main() {
       final AppLocalizations en = await AppLocalizations.delegate.load(
         const Locale('en'),
       );
-      expect(searchRatingNumber(await _uk(), 4), '4,0');
-      expect(searchRatingNumber(await _uk(), 4.5), '4,5');
-      expect(searchRatingNumber(en, 4.5), '4.5');
+      expect(ratingText(4, (await _uk()).localeName), '4,0');
+      expect(ratingText(4.5, (await _uk()).localeName), '4,5');
+      expect(ratingText(4.5, en.localeName), '4.5');
     });
   });
 
