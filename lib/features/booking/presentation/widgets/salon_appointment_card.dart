@@ -56,7 +56,12 @@ class SalonAppointmentCard extends StatelessWidget {
     required this.commentFieldKey,
     this.maxComment = 500,
     this.onMasterTap,
+    this.readOnly = false,
   });
+
+  /// Phase 780 (D6, additive) — this master is already booked: the note is
+  /// read-only.
+  final bool readOnly;
 
   final SalonBookingAppointment appointment;
 
@@ -126,6 +131,7 @@ class SalonAppointmentCard extends StatelessWidget {
                 controller: commentController,
                 fieldKey: commentFieldKey,
                 maxLength: maxComment,
+                readOnly: readOnly,
               ),
             ],
           ),

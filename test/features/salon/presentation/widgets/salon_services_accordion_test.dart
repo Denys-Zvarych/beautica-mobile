@@ -24,6 +24,7 @@ import 'package:beautica_mobile/features/salon/presentation/widgets/salon_servic
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/formatters/duration_minutes.dart';
 import 'package:beautica_mobile/shared/widgets/name_with_hint.dart';
+import 'package:beautica_mobile/core/widgets/size_reveal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -236,6 +237,19 @@ void main() {
         await tester.pumpAndSettle();
       });
     }
+
+    testWidgets('each category opens through the shared SizeRevealBody', (
+      tester,
+    ) async {
+      await tester.pumpApp(_forms['box']!(_kBookCategories, null));
+      await tester.pumpAndSettle();
+      await tester.tap(_header('Манікюр'));
+      await tester.pumpAndSettle();
+      expect(
+        find.ancestor(of: _row('n-1'), matching: find.byType(SizeRevealBody)),
+        findsOneWidget,
+      );
+    });
 
     testWidgets('no overflow and nothing cut at 320 dp / 1.3 with a long name '
         'and a range price', (tester) async {

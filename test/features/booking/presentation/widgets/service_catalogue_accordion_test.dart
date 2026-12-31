@@ -24,6 +24,7 @@
 import 'package:beautica_mobile/features/booking/presentation/widgets/service_catalogue_accordion.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/widgets/name_with_hint.dart';
+import 'package:beautica_mobile/core/widgets/size_reveal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -355,6 +356,14 @@ void main() {
       expect(find.textContaining('2 год'), findsOneWidget);
       // i18n-finder-ok: see the fixture-data note above (`_rowB.priceLabel`).
       expect(find.textContaining('800 ₴'), findsOneWidget);
+    });
+
+    testWidgets('the rows open through the shared SizeRevealBody', (
+      tester,
+    ) async {
+      await tester.pumpApp(_Harness(onToggleExpand: () {}));
+
+      expect(find.byType(SizeRevealBody), findsWidgets);
     });
 
     testWidgets('rows are absent while collapsed', (tester) async {

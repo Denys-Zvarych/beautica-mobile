@@ -13,25 +13,45 @@ const String _page = '/page';
 const String _fallback = '/fallback';
 const Key _back = Key('harness-back');
 
-GoRouter _router({required bool lone, String? fallback = _fallback}) =>
-    backRouter(
-      location: _page,
-      path: _page,
-      lone: lone,
-      fallbacks: const <String>[_fallback],
-      builder: (BuildContext context, _) => PopOrGoScope(
-        fallback: fallback,
-        child: Scaffold(
-          body: TextButton(
-            key: _back,
-            onPressed: () => context.popOrGo(_fallback),
-            child: const Text('back'),
-          ),
-        ),
+GoRouter _router({
+  required bool lone,
+  String? fallback = _fallback,
+  bool blocked = false,
+}) => backRouter(
+  location: _page,
+  path: _page,
+  lone: lone,
+  fallbacks: const <String>[_fallback],
+  builder: (BuildContext context, _) => PopOrGoScope(
+    fallback: fallback,
+    blocked: blocked,
+    child: Scaffold(
+      body: TextButton(
+        key: _back,
+        onPressed: () => context.popOrGo(_fallback),
+        child: const Text('back'),
       ),
-    );
+    ),
+  ),
+);
 
 void main() {
+  // Phase 780 (D7).
+  for (final bool lone in <bool>[true, false]) {
+    testWidgets('blocked: ${lone ? 'lone' : 'pushed'} system back stays', (
+      tester,
+    ) async {
+      final GoRouter router = _router(lone: lone, blocked: true);
+      await tester.pumpWithRouter(router, push: lone ? null : _page);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(locationOf(router), _page);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('H1 pushed + popOrGo pops', (tester) async {
     final GoRouter router = _router(lone: false);
     await tester.pumpWithRouter(router, push: _page);

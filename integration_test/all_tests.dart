@@ -213,6 +213,7 @@ import 'staff_invite_by_phone_flow_test.dart' as staff_invite_by_phone;
 import 'salon_booking_coverage_retry_flow_test.dart'
     as salon_booking_coverage_retry;
 import 'salon_booking_flow_test.dart' as salon_booking;
+import 'booking_time_too_late_flow_test.dart' as booking_time_too_late;
 import 'salon_booking_service_cap_flow_test.dart' as salon_booking_service_cap;
 import 'salon_management_profile_flow_test.dart' as salon_management_profile;
 import 'salon_edit_forms_flow_test.dart' as salon_edit_forms;
@@ -792,6 +793,8 @@ void main() {
   group('existing_user_phone_capture_flow', existing_user_phone_capture.main);
   group('staff_invite_by_phone_flow', staff_invite_by_phone.main);
   group('salon_booking_flow', salon_booking.main);
+  // Phase 780 — a refused (too close) time: message, fresh list on back.
+  group('booking_time_too_late_flow', booking_time_too_late.main);
   // Phase 266 (mobile-qa, Step 2.7 Rule 3b) — the getBookableMasters
   // degraded/retry sibling of `salon_booking_flow`: one selected service's
   // coverage fetch fails, must render the retry row (never the terminal

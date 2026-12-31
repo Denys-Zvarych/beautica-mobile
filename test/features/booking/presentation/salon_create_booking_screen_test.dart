@@ -1879,6 +1879,56 @@ void main() {
     });
   });
 
+  // Phase 780 V3 — the one-master grid is the whole body of the step, so a
+  // full day of times must scroll on a small phone, not overflow.
+  group('SalonCreateBookingScreen — collapsed full day on a small phone', () {
+    for (final double scale in <double>[1.0, 1.3]) {
+      testWidgets('360x640, text scale $scale: no overflow and the last time '
+          'can be picked', (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(800, 1400);
+        addTearDown(tester.view.reset);
+        // 09:00 to 19:30 Kyiv, every half hour.
+        final List<BookingSlot> day = <BookingSlot>[
+          for (int i = 0; i < 22; i++)
+            BookingSlot(
+              startAt: _kSlotStart.add(Duration(minutes: 30 * i - 240)),
+              endAt: _kSlotStart.add(Duration(minutes: 30 * i - 180)),
+              available: true,
+            ),
+        ];
+        await _pump(
+          tester,
+          roster: const <SalonMasterSummary>[_kMasterA],
+          coverage: _coverageAOnly(),
+          slotRepository: _FakeSlotRepository(
+            slotsByMaster: <String, List<BookingSlot>>{_kMasterA.masterId: day},
+          ),
+        );
+        await _driveToMasters(tester);
+        tester.view.physicalSize = const Size(360, 640);
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        final Finder last = find.byKey(
+          Key(
+            'salon-collapsed-slot-chip-${day.last.startAt.toIso8601String()}',
+          ),
+        );
+        await tester.ensureVisible(last);
+        await tester.pumpAndSettle();
+        await tester.tap(last);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('master-create-booking-confirm-card')),
+          findsOneWidget,
+        );
+      });
+    }
+  });
+
   group('SalonCreateBookingScreen — confirm step', () {
     Future<void> driveToConfirm(
       WidgetTester tester, {

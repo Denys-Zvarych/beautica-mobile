@@ -17,6 +17,14 @@
 //    the host passes [revealOnMount] `false`, so the item is born at 1.0 and
 //    nothing plays.
 //
+// ## Room for the shadow (phase 780)
+//
+// A clip exactly at the card edges cuts the neumorphic halo to a straight line
+// while a section opens. Both primitives here clip [_kHaloBleed] wider at the
+// sides, and open the top and bottom edges over the last [_kHaloBleed] dp of
+// growth. A clip only limits what the child itself paints, so no neighbour is
+// affected, and hit testing still follows the box size.
+//
 // ## The shape is UNCONDITIONAL
 //
 // Same contract as `RevealTransition` / `StaggeredReveal`: the tree below is
@@ -25,6 +33,7 @@
 // `State` underneath.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 /// Animates its [child]'s height between 0 and natural size.
 ///
@@ -107,6 +116,7 @@ class _SizeRevealState extends State<SizeReveal>
       builder: (BuildContext context, Widget? child) {
         final double v = _curved.value;
         return ClipRect(
+          clipper: _HaloClipper(v),
           // Clip only while animating: at rest (1.0) `Clip.none` keeps the
           // child's neumorphic shadow uncropped and pushes no clip layer.
           clipBehavior: v >= 1 ? Clip.none : Clip.hardEdge,
@@ -118,5 +128,91 @@ class _SizeRevealState extends State<SizeReveal>
         );
       },
     );
+  }
+}
+
+/// Room around the clip for the cards' neumorphic halo.
+const double _kHaloBleed = 32;
+
+/// The clip for a box of [size] showing content that is [fullHeight] tall.
+Rect _haloClip(Size size, double fullHeight) {
+  final double end = (_kHaloBleed - (fullHeight - size.height)).clamp(
+    0,
+    _kHaloBleed,
+  );
+  return Rect.fromLTRB(
+    -_kHaloBleed,
+    -end,
+    size.width + _kHaloBleed,
+    size.height + end,
+  );
+}
+
+class _HaloClipper extends CustomClipper<Rect> {
+  const _HaloClipper(this.factor);
+
+  /// The share of the child's height the box currently shows.
+  final double factor;
+
+  @override
+  Rect getClip(Size size) =>
+      _haloClip(size, factor <= 0 ? double.infinity : size.height / factor);
+
+  @override
+  bool shouldReclip(_HaloClipper oldClipper) => oldClipper.factor != factor;
+}
+
+/// The whole-body twin of [SizeReveal]: [child] swaps between collapsed and
+/// expanded and the box animates its height, with the same room for shadows.
+class SizeRevealBody extends StatelessWidget {
+  const SizeRevealBody({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => _HaloClip(
+    child: AnimatedSize(
+      duration: SizeReveal.duration,
+      curve: SizeReveal.curve,
+      alignment: Alignment.topCenter,
+      clipBehavior: Clip.none,
+      child: child,
+    ),
+  );
+}
+
+/// Clips an [AnimatedSize] (its direct child) only while it is smaller than
+/// its content; at rest no clip layer is pushed.
+class _HaloClip extends SingleChildRenderObjectWidget {
+  const _HaloClip({required AnimatedSize super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderHaloClip();
+}
+
+class _RenderHaloClip extends RenderProxyBox {
+  final LayerHandle<ClipRectLayer> _clip = LayerHandle<ClipRectLayer>();
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final RenderBox? body = (child! as RenderAnimatedSize).child;
+    if (body == null || body.size.height <= size.height) {
+      _clip.layer = null;
+      super.paint(context, offset);
+      return;
+    }
+    _clip.layer = context.pushClipRect(
+      needsCompositing,
+      offset,
+      _haloClip(size, body.size.height),
+      super.paint,
+      oldLayer: _clip.layer,
+    );
+  }
+
+  @override
+  void dispose() {
+    _clip.layer = null;
+    super.dispose();
   }
 }

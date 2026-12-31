@@ -112,6 +112,7 @@ import 'package:beautica_mobile/features/location/presentation/saved_settlement_
 
 import '../application/booking_calendar_invalidation.dart';
 import '../application/booking_detail_notifier.dart';
+import '../application/slot_picker_notifier.dart';
 import '../application/booking_notifier.dart';
 import '../application/booking_viewer_role.dart';
 import '../application/master_create_booking_notifier.dart';
@@ -663,6 +664,13 @@ class _BookingConfirmScreenState extends ConsumerState<BookingConfirmScreen> {
       // as inert for them as it was before this phase.
       _submitting.value = false;
       setState(() => _failure = failure);
+      // Phase 780 — the chosen time is gone: the time page behind loads the
+      // day again, so «back» never offers the refused time.
+      if (failure is ConflictFailure &&
+          guest == null &&
+          ref.exists(slotPickerProvider)) {
+        unawaited(ref.read(slotPickerProvider.notifier).reload());
+      }
     }
   }
 
@@ -707,6 +715,8 @@ class _BookingConfirmScreenState extends ConsumerState<BookingConfirmScreen> {
 
     return PopOrGoScope(
       fallback: RouteNames.clientHome,
+      // Phase 780 (D7) — the page stays until the request is answered.
+      blocked: inFlight,
       child: Scaffold(
         backgroundColor: BrandColors.base,
         bottomNavigationBar: ready
@@ -749,7 +759,9 @@ class _BookingConfirmScreenState extends ConsumerState<BookingConfirmScreen> {
               BookingTopBar(
                 title: l10n.bookingConfirmScreenTitle,
                 backSemantics: l10n.bookingConfirmBackSemantics,
-                onBack: () => context.popOrGo(RouteNames.clientHome),
+                onBack: () {
+                  if (!inFlight) context.popOrGo(RouteNames.clientHome);
+                },
                 backKey: const Key('booking-confirm-back'),
               ),
               Expanded(

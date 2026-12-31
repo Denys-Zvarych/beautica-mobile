@@ -34,6 +34,7 @@
 // see `salon_booking_schedule_notifier.dart`'s header for the per-master
 // (one appointment per master, primary-service) model.
 
+import 'dart:async';
 import 'dart:developer';
 
 import 'package:flutter/material.dart';
@@ -98,6 +99,11 @@ class _SalonTimeScreenState extends ConsumerState<SalonTimeScreen> {
   /// handlers below treat that as "not in time phase", so back correctly
   /// falls through to a real pop while there's nothing to be mid-flow of yet.
   List<String> _masterIds = const <String>[];
+
+  /// One idempotency key per master AND start time, for the life of the page
+  /// (phase 780 D3): confirming an unchanged time again reuses its key, so an
+  /// appointment already booked is not booked twice.
+  final Map<(String, DateTime), String> _keys = <(String, DateTime), String>{};
 
   // Captured in initState so dispose() never touches `ref` (Riverpod 3.x
   // throws on a post-dispose `ref` read).
@@ -174,9 +180,9 @@ class _SalonTimeScreenState extends ConsumerState<SalonTimeScreen> {
   /// The CTA is only enabled once every master is scheduled, so each
   /// [SalonScheduleEntry] here has a non-null slot — any without one is
   /// defensively skipped rather than force-unwrapped. Each appointment gets a
-  /// STABLE idempotency key generated here (once, not on retry) so a later
-  /// retry de-duplicates server-side.
-  void _confirm(List<SalonMasterSchedule> schedules) {
+  /// STABLE idempotency key (see [_keys]) so a later retry de-duplicates
+  /// server-side.
+  Future<void> _confirm(List<SalonMasterSchedule> schedules) async {
     final SalonBookingScheduleState schedule = ref.read(
       salonBookingScheduleProvider,
     );
@@ -187,17 +193,47 @@ class _SalonTimeScreenState extends ConsumerState<SalonTimeScreen> {
               SalonBookingAppointment(
                 schedule: s,
                 startAt: slot.startAt,
-                idempotencyKey: _kUuid.v4(),
+                idempotencyKey: _keys.putIfAbsent((
+                  s.masterId,
+                  slot.startAt,
+                ), _kUuid.v4),
               ),
         ];
     if (appointments.isEmpty) return;
-    context.pushOnce(
+    final int bookedBefore = schedule.booked.length;
+    await context.pushOnce(
       RouteNames.salonBookingConfirm,
       extra: SalonBookingConfirmArgs(
         salonId: widget.args.salonId,
         appointments: appointments,
+        alreadyBooked: schedule.booked.values.toList(),
       ),
     );
+    if (!mounted) return;
+    _showSlideAfterConfirm(bookedBefore);
+  }
+
+  /// Phase 780 (D5) — back from the confirm page: the first master without a
+  /// time is in front (the refused one); with every time still chosen, the
+  /// first slide when a stopped run booked somebody, else no change.
+  void _showSlideAfterConfirm(int bookedBefore) {
+    final SalonBookingScheduleState schedule = ref.read(
+      salonBookingScheduleProvider,
+    );
+    final List<String> ids = <String>[
+      for (final String id in _masterIds)
+        if (!schedule.booked.containsKey(id)) id,
+    ];
+    int target = ids.indexWhere((String id) => !schedule.isScheduled(id));
+    if (target < 0) {
+      if (schedule.booked.length == bookedBefore) return;
+      target = 0;
+    }
+    setState(() => _current = target);
+    // After the rebuild that drops the booked masters' slides.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && (_pager?.hasClients ?? false)) _pager!.jumpToPage(target);
+    });
   }
 
   /// Pure predicate — reads (never mutates) whether the ACTIVE slide's
@@ -249,6 +285,12 @@ class _SalonTimeScreenState extends ConsumerState<SalonTimeScreen> {
   void _handleTopBarBack() {
     if (_activeMasterIsInTimePhase()) {
       _exitActiveMasterTimePhase();
+      return;
+    }
+    // Phase 780 (D5) — the same services could be booked again from the
+    // master choice.
+    if (ref.read(salonBookingScheduleProvider).booked.isNotEmpty) {
+      context.go(RouteNames.clientHome);
       return;
     }
     context.popOrGo(RouteNames.clientHome);
@@ -310,6 +352,14 @@ class _SalonTimeScreenState extends ConsumerState<SalonTimeScreen> {
     // coverage row, same as a genuine "nobody covers it".
     final Map<String, Map<String, String>>? coverage =
         coverageAsync.value?.byMaster;
+    // Phase 780 (D5) — masters already booked by a stopped submit run are left
+    // out. The map changes only then, so a day or time pick never rebuilds
+    // this `build()`.
+    final Map<String, SalonBookingAppointment> booked = ref.watch(
+      salonBookingScheduleProvider.select(
+        (SalonBookingScheduleState s) => s.booked,
+      ),
+    );
 
     Widget body;
     Widget? bottomBar;
@@ -346,9 +396,10 @@ class _SalonTimeScreenState extends ConsumerState<SalonTimeScreen> {
       final List<SalonMasterSchedule> schedules = <SalonMasterSchedule>[
         for (final MapEntry<String, List<String>> e
             in widget.args.assignedServiceIdsByMaster.entries)
-          if (_resolveSchedule(masters, e.key, e.value, allServices, coverage)
-              case final SalonMasterSchedule schedule)
-            schedule,
+          if (!booked.containsKey(e.key))
+            if (_resolveSchedule(masters, e.key, e.value, allServices, coverage)
+                case final SalonMasterSchedule schedule)
+              schedule,
       ];
 
       if (schedules.isEmpty) {
@@ -357,11 +408,17 @@ class _SalonTimeScreenState extends ConsumerState<SalonTimeScreen> {
         // selected service to be assigned to a master first) — reaching it
         // with no resolvable schedules is a broken-flow edge case (e.g. a
         // stale deep link), not a normal path. Mirrors `SlotTimeScreen`'s
-        // identical defensive self-pop guard.
+        // identical defensive self-pop guard. With something booked already,
+        // home instead: the master choice would offer it again (phase 780).
         if (!_poppedForMissingSchedule) {
           _poppedForMissingSchedule = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (context.mounted) context.popOrGo(RouteNames.clientHome);
+            if (!context.mounted) return;
+            if (booked.isEmpty) {
+              context.popOrGo(RouteNames.clientHome);
+            } else {
+              context.go(RouteNames.clientHome);
+            }
           });
         }
         return const Scaffold(body: SizedBox.shrink());
@@ -476,7 +533,9 @@ class _SalonTimeScreenState extends ConsumerState<SalonTimeScreen> {
                     'salon-schedule-page-${schedule.masterId}',
                   ),
                   schedule: schedule,
-                  avatarGradient: salonAvatarGradient(i),
+                  // Booked masters were the first ones, so the colour stays
+                  // that of the master's place in the whole flow.
+                  avatarGradient: salonAvatarGradient(i + booked.length),
                   initialVisibleDate: widget.args.initialVisibleDate,
                   // `onCompleted` is deliberately NOT passed — forward
                   // navigation is CTA-driven now (`_handleNext`, wired below
@@ -535,7 +594,7 @@ class _SalonTimeScreenState extends ConsumerState<SalonTimeScreen> {
             selectedServices: selectedServices,
             scheduledCount: scheduledCount,
             totalCount: masterIds.length,
-            onConfirm: () => _confirm(schedules),
+            onConfirm: () => unawaited(_confirm(schedules)),
             onNext: () =>
                 _handleNext(current, ids, activeInTimePhase: activeViewingTime),
             nextEnabled: nextEnabled,
@@ -597,7 +656,12 @@ class _SalonTimeScreenState extends ConsumerState<SalonTimeScreen> {
           // handled case below, so `ScreenProtectionManager.release()` and
           // the pinned `SelectedServicesShelf` (via `bottomBar`, inside
           // `child`) are unaffected by a blocked back press.
-          canPop: !inTimePhase && (GoRouter.maybeOf(context)?.canPop() ?? true),
+          // Once something is booked, back goes home, never to the master
+          // choice (phase 780, D5).
+          canPop:
+              !inTimePhase &&
+              booked.isEmpty &&
+              (GoRouter.maybeOf(context)?.canPop() ?? true),
           onPopInvokedWithResult: (bool didPop, Object? result) {
             // M684 — the same handler as the arrow: leave the time phase, else
             // the lone-page fallback.
@@ -641,7 +705,9 @@ class _SalonTimeScreenState extends ConsumerState<SalonTimeScreen> {
                     title: l10n.salonBookingTimeTitle,
                     backSemantics: inTimePhase
                         ? l10n.salonBookingTimeBackToCalendarSemantics
-                        : l10n.salonBookingTimeBackSemantics,
+                        : booked.isEmpty
+                        ? l10n.salonBookingTimeBackSemantics
+                        : l10n.searchResultsBack,
                     onBack: _handleTopBarBack,
                   );
                 },

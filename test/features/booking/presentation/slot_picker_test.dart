@@ -44,6 +44,7 @@ import 'package:beautica_mobile/features/schedule/data/schedule_repository_provi
 import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
 import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/booking_summary_bar.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
@@ -263,6 +264,31 @@ class _FakeSlotRepository implements SlotRepository {
   }
 }
 
+/// [_FakeSlotRepository] whose slot read waits for [gate] when set.
+class _GatedSlotRepository extends _FakeSlotRepository {
+  _GatedSlotRepository(super.slotsToReturn);
+
+  Completer<void>? gate;
+  CancelToken? lastToken;
+
+  @override
+  Future<List<BookingSlot>> getMasterSlots({
+    required String masterId,
+    required List<String> serviceIds,
+    required DateTime date,
+    CancelToken? cancelToken,
+  }) async {
+    lastToken = cancelToken;
+    await gate?.future;
+    return super.getMasterSlots(
+      masterId: masterId,
+      serviceIds: serviceIds,
+      date: date,
+      cancelToken: cancelToken,
+    );
+  }
+}
+
 /// Builds the test-local router mirroring `app_router.dart`'s bookingSlots /
 /// bookingSlots/time / bookingConfirm shape, with the confirm route rendering
 /// the received [BookingConfirmArgs] as plain text so tests can assert the
@@ -408,6 +434,78 @@ void main() {
       isFalse,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  group('SlotPicker.reload (phase 780)', () {
+    (ProviderContainer, _FakeSlotRepository) make() {
+      final _FakeSlotRepository fake = _FakeSlotRepository(<BookingSlot>[]);
+      final ProviderContainer container = ProviderContainer(
+        overrides: [slotRepositoryProvider.overrideWith((_) => fake)],
+      );
+      addTearDown(container.dispose);
+      addTearDown(container.listen(slotPickerProvider, (_, _) {}).close);
+      return (container, fake);
+    }
+
+    test('asks for the same master, services and day; clears the pick', () async {
+      final (ProviderContainer container, _FakeSlotRepository fake) = make();
+      final SlotPicker picker = container.read(slotPickerProvider.notifier);
+      // future-date-ok: a bare day token handed to a fake, never compared to now.
+      final DateTime day = DateTime(2027, 3, 9);
+      await picker.loadSlots(
+        masterId: 'master-9',
+        serviceIds: <String>['svc-a', 'svc-b'],
+        date: day,
+      );
+      // future-date-ok: fixture instant handed to a fake, never compared to now.
+      final DateTime at = DateTime.utc(2027, 3, 9, 13);
+      picker.selectSlot(
+        BookingSlot(
+          startAt: at,
+          endAt: at.add(const Duration(hours: 1)),
+          available: true,
+        ),
+      );
+
+      await picker.reload();
+
+      expect(fake.callCount, 2);
+      expect(fake.lastMasterId, 'master-9');
+      expect(fake.lastServiceIds, <String>['svc-a', 'svc-b']);
+      expect(fake.lastDate, day);
+      expect(container.read(slotPickerProvider).selectedSlot, isNull);
+    });
+
+    test('page left while the list loads again: cancelled, no error', () async {
+      final _GatedSlotRepository fake = _GatedSlotRepository(<BookingSlot>[]);
+      final ProviderContainer container = ProviderContainer(
+        overrides: [slotRepositoryProvider.overrideWith((_) => fake)],
+      );
+      container.listen(slotPickerProvider, (_, _) {});
+      final SlotPicker picker = container.read(slotPickerProvider.notifier);
+      await picker.loadSlots(
+        masterId: 'master-9',
+        serviceIds: <String>['svc-a'],
+        // future-date-ok: a bare day token handed to a fake, never compared to now.
+        date: DateTime(2027, 3, 9),
+      );
+      fake.gate = Completer<void>();
+      final Future<void> reload = picker.reload();
+
+      container.dispose();
+      fake.gate!.complete();
+
+      await expectLater(reload, completes);
+      expect(fake.lastToken!.isCancelled, isTrue);
+    });
+
+    test('without a chosen day it sends nothing', () async {
+      final (ProviderContainer container, _FakeSlotRepository fake) = make();
+
+      await container.read(slotPickerProvider.notifier).reload();
+
+      expect(fake.callCount, 0);
+    });
   });
 
   group('SlotDateScreen', () {
@@ -1746,8 +1844,10 @@ void main() {
       WidgetTester tester, {
       required BookingSlotPickerArgs args,
       bool? isClient,
+      _FakeSlotRepository? slots,
     }) async {
-      final fake = _FakeSlotRepository(<BookingSlot>[available, unavailable]);
+      final fake =
+          slots ?? _FakeSlotRepository(<BookingSlot>[available, unavailable]);
       final router = _router(dateScreen: SlotDateScreen(args: args));
 
       await tester.pumpRoutedApp(
@@ -1773,6 +1873,57 @@ void main() {
       await tester.pumpAndSettle();
 
       return router;
+    }
+
+    // Phase 780 — what the time page shows behind a refused time.
+    for (final String outcome in <String>['offline', 'no time left']) {
+      testWidgets('reload: a ring and no old list while it loads, then '
+          '$outcome; the button stays off', (tester) async {
+        final _GatedSlotRepository slots = _GatedSlotRepository(<BookingSlot>[
+          available,
+        ]);
+        await pumpTimeScreen(tester, args: _args(), slots: slots);
+        final Finder chip = find.byType(SlotChip);
+        await tester.tap(chip);
+        await tester.pumpAndSettle();
+        bool enabled() => tester
+            .widget<BookingSummaryBar>(find.byType(BookingSummaryBar))
+            .enabled;
+        expect(enabled(), isTrue);
+        final ProviderContainer container = ProviderScope.containerOf(
+          tester.element(find.byType(SlotTimeScreen)),
+        );
+
+        slots.gate = Completer<void>();
+        unawaited(container.read(slotPickerProvider.notifier).reload());
+        await tester.pump();
+
+        expect(chip, findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(enabled(), isFalse);
+
+        if (outcome == 'offline') {
+          slots.errorToThrow = const NetworkFailure();
+        } else {
+          slots.slotsToReturn = <BookingSlot>[];
+        }
+        slots.gate!.complete();
+        await tester.pumpAndSettle();
+
+        final AppLocalizations l10n = AppLocalizations.of(
+          tester.element(find.byType(SlotTimeScreen)),
+        );
+        expect(
+          find.text(
+            outcome == 'offline'
+                ? l10n.bookingDayUnavailableState
+                : l10n.bookingNoSlotsTitle,
+          ),
+          findsOneWidget,
+        );
+        expect(chip, findsNothing);
+        expect(enabled(), isFalse);
+      });
     }
 
     // Regression test (feature addition, updated for the Phase 14.1

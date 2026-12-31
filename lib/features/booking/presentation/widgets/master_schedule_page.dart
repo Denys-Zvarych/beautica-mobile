@@ -459,7 +459,9 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
     // the net inset stays a single `VelvetSpacing.lg` everywhere.
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(vertical: VelvetSpacing.md),
+      // The bottom space lives inside each phase: `SizeTransition` below clips
+      // at its own edge and would cut the last row's shadow (phase 780).
+      padding: const EdgeInsets.only(top: VelvetSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
@@ -646,6 +648,7 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
         ),
         const SizedBox(height: VelvetSpacing.xs),
         calendarBody,
+        const SizedBox(height: VelvetSpacing.md),
       ],
     );
   }
@@ -701,7 +704,12 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
     // follows it before the slot groups, mirroring the gap `_datePhase`
     // places between its own heading and the calendar.
     final Widget content = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.lg),
+      padding: const EdgeInsets.fromLTRB(
+        VelvetSpacing.lg,
+        0,
+        VelvetSpacing.lg,
+        VelvetSpacing.md,
+      ),
       child: Column(
         // MUST be `.stretch`, not `.start` (mobile-perf audit fix): this
         // Column is a child of `AnimatedSwitcher`'s default layout builder,
@@ -746,6 +754,8 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
             const SizedBox(height: VelvetSpacing.md),
           ],
           slotsAsync.when(
+            // A reload after a refused time shows the ring, not the old list.
+            skipLoadingOnRefresh: false,
             loading: () => const Padding(
               padding: EdgeInsets.symmetric(vertical: VelvetSpacing.lg),
               child: Center(
