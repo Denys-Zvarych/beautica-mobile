@@ -9,10 +9,10 @@
 // -d flutter-tester`.
 
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
-import 'package:beautica_mobile/features/discovery/presentation/search_rating_label.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/master_result_card.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/salon_result_card.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -152,7 +152,7 @@ void main() {
       find.descendant(
         of: find.byKey(_chip),
         matching: find.text(
-          _l10n.searchRatingChip(searchRatingNumber(_l10n, 4.5)),
+          _l10n.searchRatingChip(ratingText(4.5, _l10n.localeName)),
         ),
       ),
       findsOneWidget,

@@ -86,6 +86,7 @@
 // user actually sees is the collapsed disabled tile, not an expanded empty
 // list.
 
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/time/client_booking_horizon.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -1364,7 +1365,10 @@ class _SalonMasterTileState extends ConsumerState<_SalonMasterTile> {
         ? ownTitle
         : masterRoleLabel(m.type, l10n);
     final double? rating = m.reviewCount > 0 ? m.avgRating : null;
-    final String ratingLabel = rating?.toStringAsFixed(1) ?? '—';
+    final String ratingLabel = switch (rating) {
+      final double r => ratingText(r, l10n.localeName),
+      null => '—',
+    };
 
     // 2026-09-18 real-device fix — eager, not lazy-on-expand: watched
     // unconditionally so a covering master with genuinely zero free time

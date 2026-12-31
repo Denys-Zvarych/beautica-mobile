@@ -1171,7 +1171,7 @@ void main() {
       // ★rating(reviewCount) — the whole point of the card-unification
       // change: the salon confirm screen's identity card now shows it too.
       expect(
-        find.descendant(of: m1Card, matching: find.text('4.6')),
+        find.descendant(of: m1Card, matching: find.text('4,6')),
         findsOneWidget,
       );
       expect(
@@ -1201,7 +1201,7 @@ void main() {
         const ValueKey<String>('salon-confirm-appt-m2'),
       );
       expect(
-        find.descendant(of: m2Card, matching: find.text('4.8')),
+        find.descendant(of: m2Card, matching: find.text('4,8')),
         findsOneWidget,
       );
       expect(

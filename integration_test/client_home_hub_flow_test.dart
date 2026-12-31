@@ -887,10 +887,10 @@ void main() {
       // the "—" the old clientProfileProvider source produced. Scope the finder
       // to the pill so an unrelated "4.7" elsewhere could never false-pass.
       expect(
-        find.descendant(of: pill, matching: find.text('4.7')),
+        find.descendant(of: pill, matching: find.text('4,7')),
         findsOneWidget,
         reason:
-            'the home «Мій рейтинг» pill must render the real "4.7", the exact '
+            'the home «Мій рейтинг» pill must render the real "4,7", the exact '
             'regression the source re-wire fixed (it used to show "—")',
       );
       expect(

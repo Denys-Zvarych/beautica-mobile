@@ -101,6 +101,7 @@ import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/services/presentation/service_catalogue_revision.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/formatters/weekly_schedule_summary.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
@@ -582,7 +583,13 @@ class _StaffProfileBody extends StatelessWidget {
                           showLabel: false,
                         ),
                         value: hasReviews
-                            ? (member.avgRating?.toStringAsFixed(1) ?? '—')
+                            ? (switch (member.avgRating) {
+                                final double r => ratingText(
+                                  r,
+                                  l10n.localeName,
+                                ),
+                                null => '—',
+                              })
                             : '—',
                         caption: l10n.masterRatingLabel,
                         valueKey: const Key('salon-staff-profile-rating-value'),

@@ -6,6 +6,7 @@ import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 
 /// The one-line «★ 4.8 · 12 відгуків» rating summary.
 ///
@@ -53,7 +54,10 @@ class RatingSummaryLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final String ratingLabel = rating?.toStringAsFixed(1) ?? '—';
+    final String ratingLabel = switch (rating) {
+      final double r => ratingText(r, l10n.localeName),
+      null => '—',
+    };
 
     return Row(
       mainAxisSize: MainAxisSize.min,

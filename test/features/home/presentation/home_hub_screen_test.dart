@@ -1049,9 +1049,9 @@ void main() {
       );
       await tester.pump();
       expect(
-        find.text('4.7'),
+        find.text('4,7'),
         findsOneWidget,
-        reason: 'MyRatingStatCard must show "4.7" when clientRating = 4.7',
+        reason: 'MyRatingStatCard must show "4,7" when clientRating = 4.7',
       );
     });
 

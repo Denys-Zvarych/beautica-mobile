@@ -13,7 +13,7 @@
 // transport is faked, so the DTO → domain mapping is what is under test.
 //
 // FINDERS: keys; the one text value per assertion is built from the app's own
-// `formatClientRatingAvg` + `l10n.clientRatingCount`, never a Cyrillic literal.
+// `ratingText` + `l10n.clientRatingCount`, never a Cyrillic literal.
 //
 // NO PATROL FLOW: no OS permission dialog, deep link, notification, WebView or
 // biometric (mobile-qa explicit statement).
@@ -22,10 +22,10 @@ import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/clients/presentation/client_card_screen.dart';
 import 'package:beautica_mobile/features/clients/presentation/client_rating_screen.dart';
 import 'package:beautica_mobile/features/clients/presentation/clients_screen.dart';
-import 'package:beautica_mobile/features/clients/presentation/widgets/client_card_text.dart';
 import 'package:beautica_mobile/features/clients/presentation/widgets/rating_body.dart';
 import 'package:beautica_mobile/features/clients/presentation/widgets/rating_readout.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -146,7 +146,7 @@ Future<void> _expectRatedGuestCard(
     find.descendant(
       of: chip,
       matching: find.text(
-        '${formatClientRatingAvg(_kAvg)} · ${l10n.clientRatingCount(_kCount)}',
+        '${ratingText(_kAvg, 'uk')} · ${l10n.clientRatingCount(_kCount)}',
       ),
     ),
     findsOneWidget,
@@ -159,7 +159,7 @@ Future<void> _expectRatedGuestCard(
   AppHarness.expectLocation(router, '$cardPath/rating');
   expect(
     tester.widget<Text>(find.byKey(RatingBody.averageKey)).data,
-    formatClientRatingAvg(_kAvg),
+    ratingText(_kAvg, 'uk'),
   );
   expect(
     tester.widget<Text>(find.byKey(RatingBody.countKey)).data,
@@ -228,7 +228,10 @@ void main() {
 
       expect(_row(_kGuest), findsOneWidget);
       expect(
-        find.descendant(of: _row(_kGuest), matching: find.text('$_kAvg')),
+        find.descendant(
+          of: _row(_kGuest),
+          matching: find.text(ratingText(_kAvg, 'uk')),
+        ),
         findsOneWidget,
         reason: 'REV-D04: the row readout is the server value for a guest too',
       );

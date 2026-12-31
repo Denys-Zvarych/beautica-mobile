@@ -62,6 +62,7 @@ import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/formatters/booking_price_labels.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/skeleton_shimmer.dart';
 
@@ -1303,8 +1304,10 @@ class _MasterPickRowState extends State<_MasterPickRow> {
     final String role = (ownTitle != null && ownTitle.isNotEmpty)
         ? ownTitle
         : masterRoleLabel(widget.type, l10n);
-    final String ratingLabel =
-        widget.avgRating?.toStringAsFixed(1) ?? MasterStrip.noRatingLabel;
+    final String ratingLabel = switch (widget.avgRating) {
+      final double r => ratingText(r, l10n.localeName),
+      null => MasterStrip.noRatingLabel,
+    };
 
     return Semantics(
       button: true,

@@ -63,11 +63,11 @@ import '../data/category_service_providers.dart';
 import '../domain/category_service_option.dart';
 import '../domain/search_filters.dart';
 import '../domain/search_suggestion.dart';
-import 'search_rating_label.dart';
 import 'search_suggestions_provider.dart';
 import 'state/search_filters_controller.dart';
 import 'widgets/category_rail.dart';
 import 'widgets/locality_tap_row.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/edge_fade.dart';
 import 'package:beautica_mobile/shared/widgets/search_query_field.dart';
 import 'widgets/search_suggestion_list.dart';
@@ -1128,7 +1128,7 @@ class _RatingSection extends ConsumerWidget {
                 key: Key('search_rating_${f ?? 'any'}'),
                 label: f == null
                     ? l10n.searchRatingAny
-                    : l10n.searchRatingFrom(searchRatingNumber(l10n, f)),
+                    : l10n.searchRatingFrom(ratingText(f, l10n.localeName)),
                 selected: floor == f,
                 exclusive: true,
                 onTap: () => ref

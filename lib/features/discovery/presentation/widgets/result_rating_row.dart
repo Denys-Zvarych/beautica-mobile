@@ -9,6 +9,8 @@ import '../../../../core/theme/brand_colors.dart';
 import '../../../../l10n/app_localizations.dart';
 import 'result_card_text.dart';
 
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
+
 /// The ★ rating + «(N відгуків)» row of a master or salon card. Without reviews
 /// (rating null or 0, or count null or 0) it shows the «Без відгуків» text
 /// instead: a star with 0.0 is misleading.
@@ -43,7 +45,7 @@ class ResultRatingRow extends StatelessWidget {
           size: 17,
         ),
         const SizedBox(width: 3),
-        Text(r.toStringAsFixed(1), style: ResultCardText.ratingValue),
+        Text(ratingText(r, l10n.localeName), style: ResultCardText.ratingValue),
         const SizedBox(width: 4),
         Flexible(
           child: Text(

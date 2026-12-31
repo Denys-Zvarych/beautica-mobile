@@ -39,6 +39,7 @@ import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/success_secondary_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -621,7 +622,7 @@ void main() {
         );
         expect(readout, findsOneWidget);
         expect(
-          find.descendant(of: readout, matching: find.text('4.6')),
+          find.descendant(of: readout, matching: find.text('4,6')),
           findsOneWidget,
         );
         expect(
@@ -747,7 +748,7 @@ void main() {
 
       expect(tester.widget(card), isA<BookingClientStrip>());
       expect(renderedImageUrls(tester, within: card), <String>[_kPickedAvatar]);
-      expect(inReadout(_kPickedRating.toStringAsFixed(1)), findsOneWidget);
+      expect(inReadout(ratingText(_kPickedRating, 'uk')), findsOneWidget);
       expect(inReadout('($_kPickedRatingCount)'), findsOneWidget);
     });
 
@@ -768,7 +769,7 @@ void main() {
         findsOneWidget,
       );
       expect(inReadout(MasterStrip.noRatingLabel), findsOneWidget);
-      expect(inReadout(_kPickedRating.toStringAsFixed(1)), findsNothing);
+      expect(inReadout(ratingText(_kPickedRating, 'uk')), findsNothing);
     });
 
     // M569 (CLI-D20) — the card handle the review / confirm strips tap into
@@ -842,7 +843,7 @@ void main() {
       final Finder strip = find.byKey(
         const Key('booking-success-client-strip'),
       );
-      expect(find.descendant(of: strip, matching: find.text('4.6')), findsOne);
+      expect(find.descendant(of: strip, matching: find.text('4,6')), findsOne);
     });
 
     testWidgets('reschedule done: tap pushes the card, back returns here', (

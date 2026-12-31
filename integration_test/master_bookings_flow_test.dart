@@ -263,10 +263,10 @@ Future<void> _applyFilterSheet(WidgetTester tester) async {
   );
 }
 
-const String _kClientRating = '4.5';
+const String _kClientRating = '4,5';
 const String _kClientCount = '(12)';
 const String _kEmDash = '—';
-const String _kZeroRating = '0.0';
+const String _kZeroRating = '0,0';
 
 void main() {
   ensureE2eBinding();

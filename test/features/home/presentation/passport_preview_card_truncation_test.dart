@@ -43,6 +43,7 @@
 
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/features/home/presentation/widgets/passport_preview_card.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -189,7 +190,7 @@ void main() {
       final String caseName = ratingCase.key;
       final double? clientRating = ratingCase.value;
       final String valueText = clientRating != null
-          ? clientRating.toStringAsFixed(1)
+          ? ratingText(clientRating, 'uk')
           : '—';
 
       for (final double width in _matrixWidths) {

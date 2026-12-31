@@ -4,6 +4,8 @@ import '../../core/icons/app_icon.dart';
 import '../../core/icons/beautica_asset_icons.dart';
 import '../../core/theme/brand_colors.dart';
 
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
+
 /// A single rating star with a horizontal left→right fractional fill.
 ///
 /// Two copies of [BeauticaAssetIcons.star] are stacked: a muted BASE empty star
@@ -108,7 +110,7 @@ class RatingStar extends StatelessWidget {
         star,
         SizedBox(width: spacing),
         Text(
-          rating!.toStringAsFixed(1),
+          ratingText(rating!, Localizations.localeOf(context).languageCode),
           style: labelStyle ?? DefaultTextStyle.of(context).style,
         ),
       ],

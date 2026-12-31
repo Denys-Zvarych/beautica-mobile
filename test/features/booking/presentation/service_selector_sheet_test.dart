@@ -44,6 +44,7 @@ import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -632,10 +633,10 @@ void main() {
             of: masterStrip,
             // `!` is deliberate: the fixture defines a non-null rating and
             // this assertion must stay strict.
-            matching: find.text(_kTitledMaster.avgRating!.toStringAsFixed(1)),
+            matching: find.text(ratingText(_kTitledMaster.avgRating!, 'uk')),
           ),
           findsOneWidget,
-          reason: 'showRating:true must render avgRating.toStringAsFixed(1).',
+          reason: 'showRating:true must render avgRating through ratingText.',
         );
       },
     );

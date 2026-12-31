@@ -772,7 +772,7 @@ void main() {
     expect(source, isA<CachedNetworkImageProvider>());
     expect((source as CachedNetworkImageProvider).url, clientPhoto);
     // i18n-finder-ok: rating figure + count are wire data, not l10n copy.
-    expect(find.descendant(of: strip, matching: find.text('4.5')), findsOne);
+    expect(find.descendant(of: strip, matching: find.text('4,5')), findsOne);
     expect(find.descendant(of: strip, matching: find.text('(12)')), findsOne);
     expect(find.descendant(of: strip, matching: findAssetStar()), findsOne);
   }

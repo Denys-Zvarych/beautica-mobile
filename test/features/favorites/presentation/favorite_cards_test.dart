@@ -320,7 +320,7 @@ void main() {
 
       // U+2013 EN DASH — the mark that is not a zero.
       expect(find.text('–'), findsOneWidget);
-      expect(find.text('0.0'), findsNothing);
+      expect(find.text('0,0'), findsNothing);
       // The star is still DRAWN (dimmed), so the identity line keeps its shape
       // down a scroll rather than the column appearing and vanishing row to
       // row.
@@ -339,7 +339,7 @@ void main() {
         ),
       );
 
-      expect(find.text('4.7'), findsOneWidget);
+      expect(find.text('4,7'), findsOneWidget);
       expect(find.text('–'), findsNothing);
     });
 

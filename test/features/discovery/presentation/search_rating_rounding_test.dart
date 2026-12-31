@@ -46,7 +46,7 @@ void main() {
         if (rating < floor) continue;
         passed[floor] = (passed[floor] ?? 0) + 1;
         expect(
-          double.parse(text),
+          double.parse(text.replaceAll(',', '.')),
           greaterThanOrEqualTo(floor),
           reason: 'average $rating passes $floor but the card says $text',
         );
@@ -55,6 +55,6 @@ void main() {
 
     expect(passed, <double, int>{4: 101, 4.5: 51});
     // D2, accepted: 4.46 reads as 4.5 and is still not in «від 4,5».
-    expect(shownAt[4.46], '4.5');
+    expect(shownAt[4.46], '4,5');
   });
 }

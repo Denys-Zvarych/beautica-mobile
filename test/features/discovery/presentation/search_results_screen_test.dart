@@ -44,7 +44,6 @@ import 'package:beautica_mobile/features/discovery/domain/search_suggestion.dart
 import 'package:beautica_mobile/features/discovery/presentation/search_suggestions_provider.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/discovery/presentation/search_results_screen.dart';
-import 'package:beautica_mobile/features/discovery/presentation/search_rating_label.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/master_result_card.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/salon_result_card.dart';
 import 'package:beautica_mobile/features/discovery/presentation/state/search_filters_controller.dart';
@@ -54,6 +53,7 @@ import 'package:beautica_mobile/features/favorites/data/favorite_repository_prov
 import 'package:beautica_mobile/features/favorites/domain/favorite_target.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/period_range_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -338,8 +338,8 @@ void main() {
       );
     });
 
-    testWidgets('the empty state renders ONLY the title — no subtitle body '
-        'line (copy-only removal regression guard)', (tester) async {
+    testWidgets('nothing chosen → the empty state renders two texts: the title '
+        'and «Змінити фільтри», no reason', (tester) async {
       final repo = _MockSearchRepository();
       when(
         () => repo.searchMasters(
@@ -483,7 +483,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final l10n = _l10n(tester);
-      expect(find.text('4.8'), findsOneWidget);
+      expect(find.text('4,8'), findsOneWidget);
       expect(find.text(l10n.searchResultReviewCount(12)), findsOneWidget);
       // priceMax is null (== floor) → a single fixed price WITHOUT the «від»
       // prefix (item 2 render rule), not «від 600 ₴».
@@ -1221,9 +1221,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(ratingChip),
-          matching: find.text(
-            l10n.searchRatingChip(searchRatingNumber(l10n, 4.5)),
-          ),
+          matching: find.text(l10n.searchRatingChip(ratingText(4.5, 'uk'))),
         ),
         findsOneWidget,
       );
@@ -3014,6 +3012,363 @@ void main() {
     });
   });
 
+  group('a reason when nothing is found (phase 783)', () {
+    const Key field = Key('search_query_field');
+    const Key action = Key('results_empty_action');
+    final AppLocalizations uk = lookupAppLocalizations(const Locale('uk'));
+    late List<SearchFilters> masterCalls;
+    late List<SearchFilters> salonCalls;
+
+    /// Nothing is found while [found] says no.
+    Future<ProviderContainer> pump(
+      WidgetTester tester, {
+      required void Function(SearchFiltersController f, ProviderContainer c)
+      seed,
+      bool Function(SearchFilters f)? found,
+    }) async {
+      masterCalls = <SearchFilters>[];
+      salonCalls = <SearchFilters>[];
+      final _MockSearchRepository repo = _MockSearchRepository();
+      when(
+        () => repo.searchMasters(
+          filters: any(named: 'filters'),
+          page: any(named: 'page'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((Invocation i) async {
+        final SearchFilters f = i.namedArguments[#filters] as SearchFilters;
+        masterCalls.add(f);
+        return _page<MasterSearchItem>(<MasterSearchItem>[
+          if (found?.call(f) ?? false) _master('m1'),
+        ]);
+      });
+      when(
+        () => repo.searchSalons(
+          filters: any(named: 'filters'),
+          page: any(named: 'page'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((Invocation i) async {
+        salonCalls.add(i.namedArguments[#filters] as SearchFilters);
+        return _page<SalonSearchItem>(const <SalonSearchItem>[]);
+      });
+      final ProviderContainer c = ProviderContainer(
+        retry: beauticaProviderRetry,
+        overrides: <Object>[
+          searchRepositoryProvider.overrideWithValue(repo),
+          approvedCategoriesProvider.overrideWith((ref) async => _categories),
+          categoryServiceOptionsProvider(
+            'NAILS',
+          ).overrideWith((ref) async => _services),
+          clockProvider.overrideWithValue(() => DateTime.utc(2026, 12, 30, 10)),
+          authProvider.overrideWith(() => SettableAuthNotifier(harnessUser())),
+        ].cast(),
+      );
+      addTearDown(c.dispose);
+      // Signed in BEFORE the filters are written: the auth that resolves later
+      // would rebuild the controllers under the seeded screen.
+      await c.read(authProvider.future);
+      seed(c.read(searchFiltersControllerProvider.notifier), c);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp(
+            localizationsDelegates: _delegates,
+            supportedLocales: _locales,
+            locale: const Locale('uk'),
+            home: SearchResultsScreen(
+              initialFilters: c.read(composedSearchFiltersProvider),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return c;
+    }
+
+    void place(SearchFiltersController f) =>
+        f.applyPlace(cityId: 'city-lviv', cityName: 'Львів');
+
+    /// Every text of the empty state, top to bottom: no other line or button.
+    void shows(WidgetTester tester, String? message, String? actionLabel) {
+      expect(
+        tester
+            .widgetList<Text>(
+              find.descendant(
+                of: find.byKey(const Key('results_empty')),
+                matching: find.byType(Text),
+              ),
+            )
+            .map((Text t) => t.data),
+        <String>[
+          uk.searchResultsEmptyTitle,
+          ?message,
+          ?actionLabel,
+          uk.searchResultsEditFilters,
+        ],
+      );
+    }
+
+    testWidgets('own text: the reason, «Очистити пошук» and the filters', (
+      tester,
+    ) async {
+      await pump(tester, seed: (f, _) => f.setQuery('абв'));
+
+      shows(tester, uk.searchResultsEmptyQuery, uk.searchQueryClear);
+    });
+
+    testWidgets('own text with a place, category, service and price: still the '
+        'text reason', (tester) async {
+      await pump(
+        tester,
+        seed: (f, c) {
+          f.setQuery('абв');
+          place(f);
+          f.toggleServiceType('NAILS');
+          f.setMaxPrice(1500);
+          c
+              .read(searchServiceSelectionControllerProvider.notifier)
+              .toggle('gel');
+        },
+      );
+
+      shows(tester, uk.searchResultsEmptyQuery, uk.searchQueryClear);
+    });
+
+    for (final (
+          String name,
+          void Function(SearchFiltersController, ProviderContainer) seed,
+        )
+        in <
+          (String, void Function(SearchFiltersController, ProviderContainer))
+        >[
+          ('a place', (f, _) => place(f)),
+          ('a category', (f, _) => f.toggleServiceType('NAILS')),
+          (
+            'a service',
+            (f, c) {
+              f.toggleServiceType('NAILS');
+              c
+                  .read(searchServiceSelectionControllerProvider.notifier)
+                  .toggle('gel');
+            },
+          ),
+          ('a price', (f, _) => f.setMaxPrice(1500)),
+        ]) {
+      testWidgets('only $name: the line for filters and the one button', (
+        tester,
+      ) async {
+        await pump(tester, seed: seed);
+
+        shows(tester, uk.searchResultsEmptyFilters, null);
+        expect(find.byKey(action), findsNothing);
+      });
+    }
+
+    testWidgets('a rating wins over the text; after its button the text '
+        'reason', (tester) async {
+      await pump(
+        tester,
+        seed: (f, _) {
+          f.setQuery('абв');
+          f.setMinRating(4.5);
+        },
+      );
+      shows(tester, uk.searchResultsEmptyRating, uk.searchResultsRemoveRating);
+
+      await tester.tap(find.byKey(action));
+      await tester.pumpAndSettle();
+
+      expect(masterCalls.last.minRating, isNull);
+      expect(masterCalls.last.query, 'абв');
+      shows(tester, uk.searchResultsEmptyQuery, uk.searchQueryClear);
+    });
+
+    testWidgets('a date wins over the text; after its button the text reason', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        seed: (f, _) {
+          f.setQuery('абв');
+          f.setDates(DateTime(2027, 1, 5), DateTime(2027, 1, 5));
+        },
+      );
+      shows(tester, uk.searchResultsEmptyDay, uk.searchResultsRemoveDate);
+
+      await tester.tap(find.byKey(action));
+      await tester.pumpAndSettle();
+
+      expect(masterCalls.last.dateFrom, isNull);
+      shows(tester, uk.searchResultsEmptyQuery, uk.searchQueryClear);
+    });
+
+    for (final String typed in <String>['абв', 'аб']) {
+      testWidgets(
+        '«Очистити пошук» ($typed in the field, keyboard open): field '
+        'empty, one search without the text, the rest kept, no focus',
+        (tester) async {
+          final ProviderContainer c = await pump(
+            tester,
+            seed: (f, _) {
+              f.setQuery('абв');
+              place(f);
+              f.toggleServiceType('NAILS');
+              f.setMaxPrice(1500);
+            },
+            found: (SearchFilters f) => f.query == null,
+          );
+          await tester.showKeyboard(find.byKey(field));
+          await tester.enterText(find.byKey(field), typed);
+          await tester.pumpAndSettle();
+          final EditableText editable = tester.widget<EditableText>(
+            find.descendant(
+              of: find.byKey(field),
+              matching: find.byType(EditableText),
+            ),
+          );
+          expect(editable.focusNode.hasFocus, isTrue);
+          expect(masterCalls.length, 1);
+
+          await tester.tap(find.byKey(action));
+          await tester.pumpAndSettle();
+
+          expect(masterCalls.length, 2);
+          expect(salonCalls.length, 2);
+          for (final SearchFilters sent in <SearchFilters>[
+            masterCalls.last,
+            salonCalls.last,
+          ]) {
+            expect(sent.query, isNull);
+            expect(sent.cityId, 'city-lviv');
+            expect(sent.categoryKey, 'NAILS');
+            expect(sent.maxPrice, 1500);
+          }
+          expect(editable.controller.text, isEmpty);
+          expect(c.read(searchQueryDraftControllerProvider), isEmpty);
+          expect(editable.focusNode.hasFocus, isFalse);
+          expect(find.byKey(const Key('results_empty')), findsNothing);
+        },
+      );
+    }
+
+    testWidgets('a double tap on «Очистити пошук» searches once', (
+      tester,
+    ) async {
+      await pump(tester, seed: (f, _) => f.setQuery('абв'));
+
+      await tester.tap(find.byKey(action));
+      await tester.tap(find.byKey(action));
+      await tester.pumpAndSettle();
+
+      expect(masterCalls.length, 2);
+      expect(salonCalls.length, 2);
+      shows(tester, null, null);
+    });
+
+    testWidgets('the search fails after «Очистити пошук»: the error block, and '
+        'retry searches again', (tester) async {
+      await pump(
+        tester,
+        seed: (f, _) => f.setQuery('абв'),
+        found: (SearchFilters f) =>
+            f.query == null ? throw const UnauthorizedFailure() : false,
+      );
+
+      await tester.tap(find.byKey(action));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('results_error')), findsOneWidget);
+      expect(find.byKey(const Key('results_empty')), findsNothing);
+      expect(masterCalls.length, 2);
+
+      await tester.tap(find.byKey(const Key('results_error_retry')));
+      await tester.pumpAndSettle();
+
+      expect(masterCalls.length, 3);
+      expect(masterCalls.last.query, isNull);
+    });
+
+    testWidgets(
+      'text and a place, «Очистити пошук», still nobody: the line for '
+      'filters',
+      (tester) async {
+        await pump(
+          tester,
+          seed: (f, _) {
+            f.setQuery('абв');
+            place(f);
+          },
+        );
+
+        await tester.tap(find.byKey(action));
+        await tester.pumpAndSettle();
+
+        expect(masterCalls.last.query, isNull);
+        expect(masterCalls.last.cityId, 'city-lviv');
+        shows(tester, uk.searchResultsEmptyFilters, null);
+      },
+    );
+
+    for (final String typed in <String>['а', 'аб']) {
+      testWidgets('«$typed» typed over an empty result: the message of the '
+          'field, the reason unchanged, no new search', (tester) async {
+        await pump(tester, seed: (f, _) => f.setQuery('абв'));
+
+        await tester.showKeyboard(find.byKey(field));
+        await tester.enterText(find.byKey(field), typed);
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('search_query_min_length_hint')),
+          findsOneWidget,
+        );
+        shows(tester, uk.searchResultsEmptyQuery, uk.searchQueryClear);
+        expect(masterCalls.length, 1);
+        expect(salonCalls.length, 1);
+      });
+    }
+
+    for (final (String? query, String name) in <(String?, String)>[
+      ('абв', 'the text reason'),
+      (null, 'the filters reason'),
+    ]) {
+      testWidgets('320 dp, text size 1.3, $name: no overflow, the buttons '
+          'whole between the header and the bottom bar', (tester) async {
+        useBottomBarSurface(tester);
+        tester.view.physicalSize = const Size(320, 640);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pump(
+          tester,
+          seed: (f, _) {
+            if (query != null) f.setQuery(query);
+            place(f);
+          },
+        );
+        const double barTop = 640 - kBottomBarSlot;
+        final Finder edit = find.byKey(const Key('results_empty_edit_filters'));
+        final Finder main = query == null ? edit : find.byKey(action);
+        final double listTop = tester
+            .getRect(
+              find.ancestor(
+                of: find.byKey(const Key('results_empty')),
+                matching: find.byType(SingleChildScrollView),
+              ),
+            )
+            .top;
+        await tester.ensureVisible(edit);
+        await tester.pumpAndSettle();
+
+        expect(tester.getRect(main).top, greaterThanOrEqualTo(listTop));
+        expect(tester.getRect(main).bottom, lessThanOrEqualTo(barTop));
+        expect(tester.getRect(edit).bottom, lessThanOrEqualTo(barTop));
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
   group('«Коли?» (phase 762)', () {
     late DateTime now;
     late List<SearchFilters> searched;
@@ -3121,7 +3476,15 @@ void main() {
         expect(c.read(searchFiltersControllerProvider).dateFrom, isNull);
         expect(searched.last.dateFrom, isNull);
         expect(searched.last.query, query);
-        expect(find.byKey(const Key('results_empty_action')), findsNothing);
+        // The date is gone; a searched text is the next reason (phase 783 D1).
+        expect(
+          find.text(_l10n(tester).searchResultsEmptyQuery),
+          query == null ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('results_empty_action')),
+          query == null ? findsNothing : findsOneWidget,
+        );
       });
     }
 

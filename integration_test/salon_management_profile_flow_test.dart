@@ -59,6 +59,7 @@ import 'package:beautica_mobile/features/schedule/presentation/master_schedule_s
 import 'package:beautica_mobile/features/services/presentation/services_list_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/contact_tile.dart';
 import 'package:beautica_mobile/shared/widgets/profile_tab_bar.dart';
 import 'package:flutter/material.dart';
@@ -1719,8 +1720,9 @@ void main() {
             find.descendant(
               of: master,
               matching: find.text(
-                FakeBackend.kPublicMasterAvgRatingBeforeReview.toStringAsFixed(
-                  1,
+                ratingText(
+                  FakeBackend.kPublicMasterAvgRatingBeforeReview,
+                  'uk',
                 ),
               ),
             ),

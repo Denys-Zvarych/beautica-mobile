@@ -21,7 +21,7 @@ void main() {
   testWidgets('star, one-decimal rating and the review count', (tester) async {
     await pump(tester, 4.46, 12);
     expect(find.byType(AppIcon), findsOneWidget);
-    expect(find.text('4.5'), findsOneWidget);
+    expect(find.text('4,5'), findsOneWidget);
     expect(find.text(_l10n.searchResultReviewCount(12)), findsOneWidget);
   });
 

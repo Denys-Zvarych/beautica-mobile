@@ -1,5 +1,6 @@
 // Phase 767 — goldens of the rating filter: the filter page with nothing and
-// with «від 4,5», the results header with its chip, the empty list.
+// with «від 4,5», the results header with its chip, the empty list. Phase 783
+// adds the empty list with a reason for a text and for filters.
 
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
@@ -178,6 +179,24 @@ void main() {
     'nothing found with a rating',
     'search_rating_empty_360',
     filters: const SearchFilters(minRating: 4.5),
+    height: 640,
+    found: false,
+    screen: const SearchResultsScreen(initialFilters: null),
+  );
+
+  _golden(
+    'reason: nothing found for a text',
+    'search_empty_query_360',
+    filters: const SearchFilters(query: 'абв'),
+    height: 640,
+    found: false,
+    screen: const SearchResultsScreen(initialFilters: null),
+  );
+
+  _golden(
+    'reason: nothing found with filters',
+    'search_empty_filters_360',
+    filters: const SearchFilters(categoryKey: 'NAILS', maxPrice: 1500),
     height: 640,
     found: false,
     screen: const SearchResultsScreen(initialFilters: null),

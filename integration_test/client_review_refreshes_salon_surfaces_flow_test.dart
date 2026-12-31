@@ -97,6 +97,7 @@ import 'package:beautica_mobile/features/review/presentation/widgets/rating_summ
 import 'package:beautica_mobile/features/salon/presentation/public_salon_profile_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -192,7 +193,7 @@ void main() {
 
       expect(
         _textOf(tester, _heroRating),
-        FakeBackend.kSalonAvgRatingBeforeReview.toStringAsFixed(1),
+        ratingText(FakeBackend.kSalonAvgRatingBeforeReview, 'uk'),
         reason: 'the pre-review hero ★, straight off GET /salons/salon-xyz',
       );
       // The COUNT half of the same snapshot. Pinned alongside the average
@@ -218,7 +219,7 @@ void main() {
       await openReviewsTab(tester);
       expect(
         _textOf(tester, _summaryAverage),
-        FakeBackend.kSalonAvgRatingBeforeReview.toStringAsFixed(1),
+        ratingText(FakeBackend.kSalonAvgRatingBeforeReview, 'uk'),
       );
       // The SUMMARY endpoint's own count + distribution, pre-review. Pinning
       // them here is what makes the post-review pair below a MOVE rather than
@@ -344,7 +345,7 @@ void main() {
       );
       expect(
         _textOf(tester, _heroRating),
-        FakeBackend.kSalonAvgRatingAfterReview.toStringAsFixed(1),
+        ratingText(FakeBackend.kSalonAvgRatingAfterReview, 'uk'),
         reason:
             'THE REPORTED BUG: the salon hero ★ still read the pre-review '
             'value after the client had just reviewed one of its masters',
@@ -371,7 +372,7 @@ void main() {
       );
       expect(
         _textOf(tester, _summaryAverage),
-        FakeBackend.kSalonAvgRatingAfterReview.toStringAsFixed(1),
+        ratingText(FakeBackend.kSalonAvgRatingAfterReview, 'uk'),
       );
       expect(
         _summaryCard(tester).reviewCount,

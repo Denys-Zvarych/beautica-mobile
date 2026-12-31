@@ -27,6 +27,8 @@ import '../../../../core/theme/velvet_text.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../widgets/hub_widgets.dart';
 
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
+
 /// Compact BEAUTY PASSPORT preview tile in the stat-pills row.
 ///
 /// [onTap] navigates to `/passport` (Phase 13.8).
@@ -164,7 +166,7 @@ class MyRatingStatCard extends StatelessWidget {
     // The SVG star (BeauticaAssetIcons.star) in the icon circle is the rating's
     // star; the value text is just the number to avoid a duplicate glyph star.
     final String valueText = clientRating != null
-        ? clientRating!.toStringAsFixed(1)
+        ? ratingText(clientRating!, l10n.localeName)
         : '—';
     final TextStyle valueStyle = clientRating != null
         ? _valueRatedStyle

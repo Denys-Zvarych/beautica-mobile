@@ -2183,7 +2183,7 @@ void main() {
 
       final Finder slide = find.byKey(const Key('salon-schedule-page-m1'));
       expect(
-        find.descendant(of: slide, matching: find.text('4.9')),
+        find.descendant(of: slide, matching: find.text('4,9')),
         findsOneWidget,
         reason:
             "MasterStrip(showRating: true) must render m1's "

@@ -4205,6 +4205,14 @@
   "@searchResultsRemoveRating": {
     "description": "Main button of the empty results state with a rating chosen."
   },
+  "searchResultsEmptyQuery": "Nobody found for this search. Try another word or change the filters",
+  "@searchResultsEmptyQuery": {
+    "description": "Search results empty state: the reason when a searched text finds nothing and neither a rating nor a date is chosen (phase 783)."
+  },
+  "searchResultsEmptyFilters": "Nobody found with these filters. Try others",
+  "@searchResultsEmptyFilters": {
+    "description": "Search results empty state: the reason when only a place, category, service or price find nothing (phase 783)."
+  },
   "searchDateExpired": "The chosen day has passed",
   "@searchDateExpired": {
     "description": "Snack shown when the server refused the chosen date as past."

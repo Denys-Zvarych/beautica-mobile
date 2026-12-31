@@ -1001,7 +1001,7 @@ void main() {
               find.byKey(const Key('public-master-profile-rating-value')),
             )
             .data,
-        '4.8',
+        '4,8',
       );
       expect(
         tester

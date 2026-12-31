@@ -401,7 +401,7 @@ void main() {
   group('salon rating (D10, D13)', () {
     testWidgets('shown with reviews', (tester) async {
       await _pump(tester, SalonResultCard(salon: _salon(reviews: 7)));
-      expect(find.text('4.6'), findsOneWidget);
+      expect(find.text('4,6'), findsOneWidget);
     });
 
     testWidgets('no reviews: «Без відгуків» and no rating, on a master and a '
@@ -419,8 +419,8 @@ void main() {
         tester.element(find.byType(SalonResultCard)),
       );
       expect(find.text(l10n.searchResultNoReviews), findsNWidgets(2));
-      expect(find.text('4.6'), findsNothing);
-      expect(find.text('4.8'), findsNothing);
+      expect(find.text('4,6'), findsNothing);
+      expect(find.text('4,8'), findsNothing);
     });
   });
 

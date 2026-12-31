@@ -283,7 +283,7 @@ void main() {
       );
       expect(
         ratingText.data,
-        '4.0',
+        '4,0',
         reason: 'the hero ★ rating must reflect PublicSalonResponse.avgRating',
       );
       // Regression (two-layered, alongside backend commit `ef96845`): the
@@ -603,7 +603,7 @@ void main() {
       final Text avgText = tester.widget<Text>(
         find.byKey(const Key('salon-review-summary-average')),
       );
-      expect(avgText.data, '4.0');
+      expect(avgText.data, '4,0');
       final Finder review1Card = find.byKey(
         const Key('salon-review-salon-review-1'),
       );

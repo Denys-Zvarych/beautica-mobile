@@ -2996,7 +2996,7 @@ void _passBGroup() {
       );
       expect(readout, findsOneWidget);
       expect(
-        find.descendant(of: readout, matching: find.text('4.8')),
+        find.descendant(of: readout, matching: find.text('4,8')),
         findsOneWidget,
       );
       expect(
@@ -3036,7 +3036,7 @@ void _passBGroup() {
         findsNothing,
       );
       expect(
-        find.descendant(of: find.byKey(kCard), matching: find.text('0.0')),
+        find.descendant(of: find.byKey(kCard), matching: find.text('0,0')),
         findsNothing,
       );
     });

@@ -647,7 +647,7 @@ void main() {
         const Key('salon_booking_master_row_master-ddd'),
       );
       expect(
-        find.descendant(of: masterCccRow, matching: find.text('4.6')),
+        find.descendant(of: masterCccRow, matching: find.text('4,6')),
         findsOneWidget,
       );
       expect(
@@ -655,7 +655,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: masterDddRow, matching: find.text('4.8')),
+        find.descendant(of: masterDddRow, matching: find.text('4,8')),
         findsOneWidget,
       );
       expect(
@@ -751,7 +751,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byKey(const Key('salon-schedule-page-master-ccc')),
-          matching: find.text('4.6'),
+          matching: find.text('4,6'),
         ),
         findsOneWidget,
       );
@@ -1246,7 +1246,7 @@ void main() {
       // master-ccc's OWN subtotal (salon-svc-shared, 400 ₴/60 min raw
       // backend `priceDisplay` fixture) + rating, on page 0.
       expect(
-        find.descendant(of: confirmCccCard, matching: find.text('4.6')),
+        find.descendant(of: confirmCccCard, matching: find.text('4,6')),
         findsOneWidget,
       );
       // Scoped to the «Разом» ROW itself (via its own accessibility label —
@@ -1289,7 +1289,7 @@ void main() {
       // master-ddd's OWN subtotal (salon-svc-exclusive, 300 ₴/45 min) +
       // rating, on page 1 — never master-ccc's.
       expect(
-        find.descendant(of: confirmDddCard, matching: find.text('4.8')),
+        find.descendant(of: confirmDddCard, matching: find.text('4,8')),
         findsOneWidget,
       );
       // Same finder-scoping as master-ccc's subtotal above: master-ddd also
@@ -1421,7 +1421,7 @@ void main() {
       );
 
       expect(
-        find.descendant(of: successCccCard, matching: find.text('4.6')),
+        find.descendant(of: successCccCard, matching: find.text('4,6')),
         findsOneWidget,
       );
       // master-ccc's whole visit → ONE calendar button, on page 0 — the
@@ -1450,7 +1450,7 @@ void main() {
       // i18n-finder-ok: numeric pager counter, not translated UI copy.
       expect(find.text('2 / 2'), findsOneWidget);
       expect(
-        find.descendant(of: successDddCard, matching: find.text('4.8')),
+        find.descendant(of: successDddCard, matching: find.text('4,8')),
         findsOneWidget,
       );
       expect(

@@ -4230,6 +4230,14 @@
   "@searchResultsRemoveRating": {
     "description": "Main button of the empty results state with a rating chosen."
   },
+  "searchResultsEmptyQuery": "За цим запитом нікого не знайшли. Спробуйте інше слово або змініть фільтри",
+  "@searchResultsEmptyQuery": {
+    "description": "Search results empty state: the reason when a searched text finds nothing and neither a rating nor a date is chosen (phase 783)."
+  },
+  "searchResultsEmptyFilters": "З такими фільтрами нікого не знайшли. Спробуйте інші",
+  "@searchResultsEmptyFilters": {
+    "description": "Search results empty state: the reason when only a place, category, service or price find nothing (phase 783)."
+  },
   "searchDateExpired": "Обраний день уже минув",
   "@searchDateExpired": {
     "description": "Snack shown when the server refused the chosen date as past."

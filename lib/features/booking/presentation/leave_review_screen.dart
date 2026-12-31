@@ -40,6 +40,7 @@ import 'package:beautica_mobile/features/review/presentation/review_surface_inva
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/time/clock_now.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
 
@@ -249,8 +250,10 @@ class _Form extends StatelessWidget {
     // an unrated master looks like.
     final int reviewCount = booking.masterReviewCount ?? 0;
     final double? avgRating = booking.masterDisplayRating;
-    final String ratingLabel =
-        avgRating?.toStringAsFixed(1) ?? MasterStrip.noRatingLabel;
+    final String ratingLabel = switch (avgRating) {
+      final double r => ratingText(r, l10n.localeName),
+      null => MasterStrip.noRatingLabel,
+    };
 
     // Same guard as `BookingCounterpartyHeader._MasterStrip`: `booking_mapper`
     // can hand us an empty `masterId`, and `/masters//reviews` matches no

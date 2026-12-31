@@ -21,6 +21,7 @@
 
 import 'package:beautica_mobile/features/booking/application/slot_picker_notifier.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_banner.dart';
 import 'package:beautica_mobile/features/booking/domain/pending_actions_scope.dart';
 import 'dart:async';
@@ -1466,7 +1467,7 @@ void main() {
         // `!` is deliberate: the fixture defines a non-null rating, and this
         // assertion must stay strict — falling back to the `—` placeholder
         // here would let a regression that drops the rating pass silently.
-        final String ratingLabel = _kMaster.avgRating!.toStringAsFixed(1);
+        final String ratingLabel = ratingText(_kMaster.avgRating!, 'uk');
         expect(
           find.descendant(of: masterStrip, matching: find.text(ratingLabel)),
           findsOneWidget,
@@ -3182,7 +3183,7 @@ void main() {
         expect(renderedImageUrls(tester, within: card), <String>[
           _kPickedAvatar,
         ]);
-        expect(inReadout(_kPickedRating.toStringAsFixed(1)), findsOneWidget);
+        expect(inReadout(ratingText(_kPickedRating, 'uk')), findsOneWidget);
         expect(inReadout('($_kPickedRatingCount)'), findsOneWidget);
       });
 
@@ -3209,7 +3210,7 @@ void main() {
           findsOneWidget,
         );
         expect(inReadout(MasterStrip.noRatingLabel), findsOneWidget);
-        expect(inReadout(_kPickedRating.toStringAsFixed(1)), findsNothing);
+        expect(inReadout(ratingText(_kPickedRating, 'uk')), findsNothing);
       });
     });
 
@@ -3314,7 +3315,7 @@ void main() {
         );
         expect(readout, findsOneWidget);
         expect(
-          find.descendant(of: readout, matching: find.text('4.6')),
+          find.descendant(of: readout, matching: find.text('4,6')),
           findsOneWidget,
         );
         expect(
@@ -3362,7 +3363,7 @@ void main() {
           findsNothing,
         );
         expect(
-          find.descendant(of: card, matching: find.text('4.6')),
+          find.descendant(of: card, matching: find.text('4,6')),
           findsOneWidget,
         );
       });

@@ -270,7 +270,7 @@ void main() {
             '— it is the surface the rating rides on.',
       );
       expect(
-        find.descendant(of: strip, matching: find.text('4.9')),
+        find.descendant(of: strip, matching: find.text('4,9')),
         findsOneWidget,
         reason:
             'the WIRE masterAvgRating must survive BookingMapper → '
@@ -317,7 +317,7 @@ void main() {
       final Finder feedbackCard = find.byKey(_kFeedbackCard);
       expect(feedbackCard, findsOneWidget);
       expect(
-        find.descendant(of: feedbackCard, matching: find.text('4.9')),
+        find.descendant(of: feedbackCard, matching: find.text('4,9')),
         findsOneWidget,
         reason:
             'the leave-feedback screen was the other dead end for ratings — a '
@@ -381,7 +381,7 @@ void main() {
             'score — it must fold to «—».',
       );
       expect(
-        find.descendant(of: strip, matching: find.text('0.0')),
+        find.descendant(of: strip, matching: find.text('0,0')),
         findsNothing,
         reason: 'the exact artefact Phase 240 exists to remove',
       );
@@ -407,7 +407,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: feedbackCard, matching: find.text('0.0')),
+        find.descendant(of: feedbackCard, matching: find.text('0,0')),
         findsNothing,
       );
     },
