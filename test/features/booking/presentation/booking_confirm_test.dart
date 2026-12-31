@@ -963,6 +963,132 @@ void main() {
       });
     }
 
+    // Phase 780 follow-up (phone check) — the error box sat below the visible
+    // part of a long page, so a refusal showed nothing.
+    group('the error box is scrolled into view', () {
+      void size(WidgetTester tester, Size dp, double textScale) {
+        tester.view.physicalSize = dp;
+        tester.view.devicePixelRatio = 1.0;
+        tester.platformDispatcher.textScaleFactorTestValue = textScale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      }
+
+      final List<MasterService> long = <MasterService>[
+        for (int i = 0; i < 4; i++) ...<MasterService>[_kService, _kService2],
+      ];
+
+      void expectWholeBoxVisible(WidgetTester tester) {
+        final Finder box = find.byKey(
+          const Key('booking-confirm-submit-error'),
+        );
+        final Rect view = tester.getRect(
+          find.ancestor(of: box, matching: find.byType(SingleChildScrollView)),
+        );
+        final Rect rect = tester.getRect(box);
+        expect(rect.top, greaterThanOrEqualTo(view.top));
+        expect(rect.bottom, lessThanOrEqualTo(view.bottom));
+      }
+
+      Future<void> refuse(
+        WidgetTester tester,
+        BookingConfirmArgs args, {
+        _RecordingRescheduleRepository? bookings,
+      }) async {
+        await pump(
+          tester,
+          args: args,
+          slots: _CountingSlotRepository(),
+          appointments: _FakeAppointmentRepository(
+            errorToThrow: const ConflictFailure(),
+            rescheduleItemErrorToThrow: const ConflictFailure(),
+          ),
+          bookings: bookings,
+        );
+        await submit(tester);
+      }
+
+      for (final (Size dp, double scale) in const <(Size, double)>[
+        (Size(360, 800), 1.0),
+        (Size(320, 640), 1.3),
+        (Size(320, 640), 2.0),
+      ]) {
+        testWidgets('${dp.width.toInt()} dp x$scale: after a 409 and after '
+            'the second press', (tester) async {
+          size(tester, dp, scale);
+          await refuse(tester, _confirmArgs(services: long));
+          expectWholeBoxVisible(tester);
+
+          // Scrolled back up by hand, the same error again.
+          await tester.drag(
+            find.byType(SingleChildScrollView),
+            const Offset(0, 3000),
+          );
+          await tester.pumpAndSettle();
+          await submit(tester);
+          expectWholeBoxVisible(tester);
+        });
+      }
+
+      testWidgets('reschedule, 320 dp x2.0', (tester) async {
+        size(tester, const Size(320, 640), 2);
+        await refuse(
+          tester,
+          _rescheduleArgs(),
+          bookings: _RecordingRescheduleRepository()
+            ..rescheduleErrorToThrow = const ConflictFailure(),
+        );
+        expectWholeBoxVisible(tester);
+      });
+
+      testWidgets('walk-in with the refresh button, 320 dp x2.0', (
+        tester,
+      ) async {
+        size(tester, const Size(320, 640), 2);
+        await refuse(
+          tester,
+          _walkInConfirmArgs(services: long),
+          bookings: _RecordingRescheduleRepository()
+            ..createMasterBookingErrorToThrow =
+                const MasterBookingDuplicateFailure(),
+        );
+        expect(
+          find.byKey(const Key('booking-confirm-duplicate-refresh')),
+          findsOneWidget,
+        );
+        expectWholeBoxVisible(tester);
+      });
+
+      testWidgets('the keyboard still closing when the answer arrives', (
+        tester,
+      ) async {
+        size(tester, const Size(360, 800), 1);
+        final Completer<void> gate = Completer<void>();
+        await pump(
+          tester,
+          args: _confirmArgs(services: long),
+          slots: _CountingSlotRepository(),
+          appointments: _FakeAppointmentRepository(
+            errorToThrow: const ConflictFailure(),
+          )..gate = gate,
+        );
+        tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('booking-confirm-submit-cta')));
+        await tester.pump();
+        gate.complete();
+        await tester.pump();
+        await tester.pump();
+        for (final double inset in <double>[200, 80, 0]) {
+          tester.view.viewInsets = FakeViewPadding(bottom: inset);
+          // fixed-wait-ok: keyboard frames while the scroll is running
+          await tester.pump(const Duration(milliseconds: 80));
+        }
+        await tester.pumpAndSettle();
+        expectWholeBoxVisible(tester);
+      });
+    });
+
     final Map<String, BookingConfirmArgs> paths = <String, BookingConfirmArgs>{
       'create, one service': _confirmArgs(),
       'create, two services': _confirmArgs(

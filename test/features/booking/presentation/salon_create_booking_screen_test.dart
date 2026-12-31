@@ -1953,6 +1953,63 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // Phase 780 follow-up — the error box sat below the visible part of the
+    // page, under the submit button.
+    for (final (Size dp, double scale) in const <(Size, double)>[
+      (Size(360, 640), 1.0),
+      (Size(320, 640), 1.3),
+      (Size(320, 640), 2.0),
+    ]) {
+      testWidgets('${dp.width.toInt()} dp x$scale: a failure scrolls the whole '
+          'error box above the button, the second press too', (tester) async {
+        final _FakeBookingRepository bookings = _FakeBookingRepository(
+          errorToThrow: const ConflictFailure(),
+        );
+        await driveToConfirm(
+          tester,
+          slotRepository: _FakeSlotRepository(
+            slotsByMaster: <String, List<BookingSlot>>{
+              _kMasterA.masterId: <BookingSlot>[_kSlot],
+            },
+          ),
+          bookingRepository: bookings,
+        );
+        tester.view.physicalSize = dp;
+        tester.view.devicePixelRatio = 1.0;
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpAndSettle();
+
+        final Finder box = find.byKey(
+          const Key('master-create-booking-submit-error'),
+        );
+        Future<void> submitAndCheck() async {
+          await tester.tap(
+            find.byKey(const Key('salon-create-booking-submit-cta')),
+          );
+          await tester.pumpAndSettle();
+          final Rect view = tester.getRect(
+            find.ancestor(
+              of: box,
+              matching: find.byType(SingleChildScrollView),
+            ),
+          );
+          expect(tester.getRect(box).top, greaterThanOrEqualTo(view.top));
+          expect(tester.getRect(box).bottom, lessThanOrEqualTo(view.bottom));
+        }
+
+        await submitAndCheck();
+        await tester.drag(
+          find.ancestor(of: box, matching: find.byType(SingleChildScrollView)),
+          const Offset(0, 3000),
+        );
+        await tester.pumpAndSettle();
+        await submitAndCheck();
+        expect(bookings.calls, hasLength(2));
+      });
+    }
+
     testWidgets(
       'a 422 (genuine slot-unavailable) keeps the user on confirm with the '
       'GENERIC conflict message and does NOT advance to done',

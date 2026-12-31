@@ -38,3 +38,19 @@ void scrollFirstFormErrorIntoView(BuildContext? formContext) {
     );
   });
 }
+
+/// Scrolls the widget holding [key] wholly into view, with [margin] around it
+/// (room for its shadow), once the current frame has laid it out — for a
+/// submit error box at the end of a long page, above a pinned button. Moves
+/// nothing when it is already visible; a no-op when it is gone.
+void scrollIntoViewAfterFrame(GlobalKey key, {double margin = 0}) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    final RenderObject? box = key.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.attached) return;
+    box.showOnScreen(
+      rect: (Offset.zero & box.size).inflate(margin),
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
+  });
+}

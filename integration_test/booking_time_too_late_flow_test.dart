@@ -196,7 +196,8 @@ void main() {
     final AppLocalizations l10n = AppLocalizations.of(
       tester.element(find.byType(BookingConfirmScreen)),
     );
-    expect(find.text(l10n.errConflict), findsOneWidget);
+    // Visible without any scrolling by the test.
+    expect(find.text(l10n.errConflict).hitTestable(), findsOneWidget);
     expect(repo.booked, 0);
 
     router.pop();

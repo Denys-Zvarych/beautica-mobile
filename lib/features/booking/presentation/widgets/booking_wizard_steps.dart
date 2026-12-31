@@ -905,6 +905,7 @@ class ConfirmStep extends ConsumerWidget {
     this.clientRating,
     this.clientReviewCount = 0,
     this.onOpenClient,
+    this.errorKey,
   }) : assert(
          (service == null) != (services == null),
          'ConfirmStep needs exactly one of service (legacy single) or '
@@ -945,6 +946,10 @@ class ConfirmStep extends ConsumerWidget {
   /// (or card-launched) client ([walkInGuestFrom]'s `clientRef`); `null` (a
   /// hand-typed or edited client, which has no card yet) keeps it inert.
   final VoidCallback? onOpenClient;
+
+  /// Held by the error box, so the host can scroll it into view after a
+  /// failure (additive; `null` changes nothing).
+  final GlobalKey? errorKey;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1047,6 +1052,7 @@ class ConfirmStep extends ConsumerWidget {
           if (submitState.hasError) ...<Widget>[
             const SizedBox(height: VelvetSpacing.md),
             _SubmitErrorBanner(
+              key: errorKey,
               failure: submitState.error is Failure
                   ? submitState.error as Failure
                   : UnknownFailure(cause: submitState.error),
@@ -1067,7 +1073,7 @@ class ConfirmStep extends ConsumerWidget {
 /// promotion refactor across all five. Kept private here — [ConfirmStep] is
 /// its only caller, same as before the move.
 class _SubmitErrorBanner extends StatelessWidget {
-  const _SubmitErrorBanner({required this.failure});
+  const _SubmitErrorBanner({super.key, required this.failure});
 
   final Failure failure;
 
