@@ -24,9 +24,11 @@
 // this file additionally proves the full `BookingCard` widget wires those
 // formatters into the stub correctly end-to-end.
 
+import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/booking_card.dart';
+import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -72,11 +74,57 @@ Future<void> _pumpCard(WidgetTester tester, DateTime startAt) async {
       body: BookingCard(booking: _booking(startAt), onOpenDetails: () {}),
     ),
     width: 360,
+    overrides: <Object>[
+      // The fixtures' year, so their captions carry none.
+      // future-date-ok: fixed date judged against the pinned clockProvider only.
+      clockProvider.overrideWithValue(() => DateTime.utc(2026, 6, 15, 12)),
+    ],
   );
   await tester.pump();
 }
 
 void main() {
+  testWidgets('a booking of another year: month, then year and weekday '
+      '(778 D1)', (tester) async {
+    // Tuesday 9 November 2027.
+    // future-date-ok: fixed date judged against the pinned clockProvider only.
+    await _pumpCard(tester, DateTime.utc(2027, 11, 9, 15));
+
+    // i18n-finder-ok: the date caption under test
+    expect(tester.widget<Text>(_monthLineFinder()).data, 'листопада\n2027, вт');
+  });
+
+  testWidgets('a card that outlives New Year rebuilds its spoken date with the '
+      'year (778 D1)', (tester) async {
+    // future-date-ok: the two instants the clock below is moved between.
+    DateTime now = DateTime.utc(2026, 12, 31, 12);
+    // future-date-ok: judged against that clock only.
+    final DateTime start = DateTime.utc(2026, 12, 30, 10);
+    await tester.pumpApp(
+      Scaffold(
+        body: BookingCard(booking: _booking(start), onOpenDetails: () {}),
+      ),
+      width: 360,
+      overrides: <Object>[clockProvider.overrideWithValue(() => now)],
+    );
+    Finder spoken(String date) => find.byWidgetPredicate(
+      (Widget w) =>
+          w is Semantics && (w.properties.label ?? '').contains('$date,'),
+    );
+    final String before = formatFullDate(start, now: now);
+    expect(spoken(before), findsOneWidget);
+
+    // future-date-ok: one day later, the next Kyiv year.
+    now = DateTime.utc(2027, 1, 1, 12);
+    tester.element(find.byType(BookingCard)).markNeedsBuild();
+    await tester.pump();
+
+    final String after = formatFullDate(start, now: now);
+    expect(after, endsWith(' ${start.year}'));
+    expect(spoken(after), findsOneWidget);
+    expect(spoken(before), findsNothing);
+  });
+
   group('BookingCard date stub — UTC day-boundary near midnight Kyiv', () {
     testWidgets(
       'summer/EEST: 2026-06-18T22:30Z renders as Friday the 19th, not '

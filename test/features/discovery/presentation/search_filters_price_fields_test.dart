@@ -110,6 +110,114 @@ Text _readout(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(const Key('search_price_readout')));
 
 void main() {
+  // Phase 778 D11. `enterText` with the whole number hides the fault, so every
+  // value is entered digit by digit.
+  group('typing a price never changes the other field (778 D11)', () {
+    const Key minKey = Key('search_price_min_field');
+    const Key maxKey = Key('search_price_max_field');
+
+    String text(WidgetTester tester, Key key) =>
+        tester.widget<TextField>(find.byKey(key)).controller!.text;
+
+    /// The field's text after each keystroke of [value].
+    List<String> keystrokes(String value) => <String>[
+      for (int i = 1; i <= value.length; i++) value.substring(0, i),
+    ];
+
+    Future<void> digits(WidgetTester tester, Key key, String value) async {
+      await tester.tap(find.byKey(key));
+      for (final String so in keystrokes(value)) {
+        await tester.enterText(find.byKey(key), so);
+        await tester.pump();
+      }
+    }
+
+    Future<void> leave(WidgetTester tester) async {
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pumpAndSettle();
+    }
+
+    for (final (Key fixed, Key typed, String kept, String value)
+        in <(Key, Key, String, String)>[
+          (minKey, maxKey, '1000', '1500'),
+          (maxKey, minKey, '150', '1000'),
+        ]) {
+      testWidgets('after $kept, typing $value keeps $kept at every digit', (
+        tester,
+      ) async {
+        await _pumpScreen(tester);
+        await tester.pumpAndSettle();
+        await digits(tester, fixed, kept);
+        await tester.tap(find.byKey(typed));
+
+        for (final String so in keystrokes(value)) {
+          await tester.enterText(find.byKey(typed), so);
+          await tester.pump();
+          expect(text(tester, fixed), kept, reason: 'after «$so»');
+          expect(text(tester, typed), so);
+          final SearchFilters f = _filters(tester);
+          expect(f.minPrice!, lessThanOrEqualTo(f.maxPrice!));
+        }
+      });
+    }
+
+    testWidgets('1000 then 150: swapped at once in the state, in the fields '
+        'only after leaving both', (tester) async {
+      await _pumpScreen(tester);
+      await tester.pumpAndSettle();
+      await digits(tester, minKey, '1000');
+      await digits(tester, maxKey, '150');
+
+      // Moving between the fields rewrites nothing.
+      await tester.tap(find.byKey(minKey));
+      await tester.pumpAndSettle();
+      expect(text(tester, minKey), '1000');
+      expect(text(tester, maxKey), '150');
+      // The button searches from these at once.
+      expect(_filters(tester).minPrice, 150);
+      expect(_filters(tester).maxPrice, 1000);
+
+      await leave(tester);
+
+      expect(text(tester, minKey), '150');
+      expect(text(tester, maxKey), '1000');
+    });
+
+    testWidgets('emptying «До» removes the upper limit only', (tester) async {
+      await _pumpScreen(tester);
+      await tester.pumpAndSettle();
+      await digits(tester, minKey, '1000');
+      await digits(tester, maxKey, '1500');
+
+      await tester.enterText(find.byKey(maxKey), '');
+      await tester.pump();
+
+      expect(text(tester, minKey), '1000');
+      expect(_filters(tester).minPrice, 1000);
+      expect(_filters(tester).maxPrice, isNull);
+    });
+
+    testWidgets('the slider and the reset reach a focused field at once', (
+      tester,
+    ) async {
+      await _pumpScreen(tester);
+      await tester.pumpAndSettle();
+      await digits(tester, minKey, '1000');
+
+      tester
+          .widget<RangeSlider>(find.byKey(const Key('search_price_slider')))
+          .onChanged!(const RangeValues(500, 2000));
+      await tester.pump();
+      expect(text(tester, minKey), '500');
+      expect(text(tester, maxKey), '2000');
+
+      await tester.tap(find.byKey(const Key('search_clear_filters')));
+      await tester.pumpAndSettle();
+      expect(text(tester, minKey), '');
+      expect(text(tester, maxKey), '');
+    });
+  });
+
   group('ClientSearchScreen — price field → state sync', () {
     testWidgets(
       'entering a MIN value drives the controller minPrice (field → state)',

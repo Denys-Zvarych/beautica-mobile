@@ -3915,6 +3915,7 @@
   "@searchFieldHint": {
     "description": "Placeholder text in the free-text search field on the Пошук screen."
   },
+  "searchResultsFieldHint": "Master or service",
   "searchQueryMinLengthHint": "Enter at least 3 characters",
   "@searchQueryMinLengthHint": {
     "description": "The backend's own envelope message for a below-minimum `q`. Copy must match the backend's envelope message exactly — do NOT reword it to match the client-side error line (that is searchQueryMinLengthError). Retained for surfaces that echo the server message verbatim."

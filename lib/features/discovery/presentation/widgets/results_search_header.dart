@@ -3,6 +3,7 @@
 // lib/widgets/results_search_header.dart`. Only the arrangement is new: every
 // control is a shipped widget, and the host owns all state.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../core/icons/app_icon.dart';
@@ -34,6 +35,7 @@ class ResultsSearchHeader extends StatelessWidget {
   const ResultsSearchHeader({
     super.key,
     required this.queryController,
+    this.queryErrorGate,
     required this.onQueryChanged,
     required this.onQuerySubmitted,
     required this.onQueryCleared,
@@ -53,6 +55,9 @@ class ResultsSearchHeader extends StatelessWidget {
   });
 
   final TextEditingController queryController;
+
+  /// Phase 778 D4: the field's error ring shows only while this is true.
+  final ValueListenable<bool>? queryErrorGate;
   final ValueChanged<String> onQueryChanged;
   final ValueChanged<String> onQuerySubmitted;
   final VoidCallback onQueryCleared;
@@ -137,7 +142,8 @@ class ResultsSearchHeader extends StatelessWidget {
                         onFocusChange: onQueryFocusChange,
                         child: SearchQueryField(
                           controller: queryController,
-                          hintText: l10n.searchFieldHint,
+                          errorGate: queryErrorGate,
+                          hintText: l10n.searchResultsFieldHint,
                           minLengthError: l10n.searchQueryMinLengthError,
                           onChanged: onQueryChanged,
                           // D17 — both constant, so the field is never rebuilt

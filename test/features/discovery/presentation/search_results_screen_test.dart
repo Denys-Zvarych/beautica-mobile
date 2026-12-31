@@ -29,6 +29,7 @@
 
 import 'dart:async';
 
+import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/core/icons/app_icon.dart';
@@ -1254,29 +1255,60 @@ void main() {
       expect(masterCalls.last.query, isNull);
     });
 
-    testWidgets('two letters: the message and no request', (tester) async {
+    // Phase 778 D3: suggestions from the first letter, the message only after
+    // the search key.
+    for (final String term in <String>['м', 'ма']) {
+      testWidgets('«$term»: suggestions, no message until the search key, no '
+          'request', (tester) async {
+        await pump(
+          tester,
+          extra: <Object>[
+            searchSuggestionsProvider.overrideWith(_ManySuggestions.new),
+          ],
+        );
+        const Key message = Key('search_query_min_length_hint');
+        const Key list = Key('search_suggestion_list');
+
+        await tester.showKeyboard(find.byKey(field));
+        await tester.enterText(find.byKey(field), term);
+        await tester.pump();
+        expect(find.byKey(list), findsOneWidget);
+        expect(find.byKey(message), findsNothing);
+
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pumpAndSettle();
+        expect(find.byKey(message), findsOneWidget);
+        // The keyboard is gone with the search key, and the list with it.
+        expect(find.byKey(list), findsNothing);
+        expect(pairs(), 1);
+
+        // It comes back with the next tap in the field, under the message.
+        await tester.tap(find.byKey(field));
+        await tester.pumpAndSettle();
+        expect(find.byKey(message), findsOneWidget);
+        expect(find.byKey(list), findsOneWidget);
+      });
+    }
+
+    testWidgets('two letters with nothing found: nothing while typing', (
+      tester,
+    ) async {
       await pump(tester);
-
-      await tester.enterText(find.byKey(field), 'ма');
-      await tester.pump();
-      expect(
-        find.byKey(const Key('search_query_min_length_hint')),
-        findsOneWidget,
-      );
-      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.enterText(find.byKey(field), 'щщ');
       await tester.pumpAndSettle();
-
+      expect(find.byKey(const Key('results_search_overlay')), findsNothing);
       expect(pairs(), 1);
-      expect(
-        find.byKey(const Key('search_query_min_length_hint')),
-        findsOneWidget,
-      );
     });
 
     testWidgets('back closes the message first', (tester) async {
       await pump(tester);
-      await tester.enterText(find.byKey(field), 'ма');
-      await tester.pump();
+      await tester.enterText(find.byKey(field), 'щщ');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('search_query_min_length_hint')),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byKey(const Key('results_back_button')));
       await tester.pump();
@@ -1285,6 +1317,275 @@ void main() {
         find.byKey(const Key('search_query_min_length_hint')),
         findsNothing,
       );
+    });
+
+    group('a text given up (phase 778 D10, D12)', () {
+      const Key message = Key('search_query_min_length_hint');
+      const Key list = Key('search_suggestion_list');
+
+      String text(WidgetTester tester) =>
+          tester.widget<TextField>(find.byKey(field)).controller!.text;
+
+      Future<ProviderContainer> searched(
+        WidgetTester tester, {
+        bool suggestions = true,
+        bool first = true,
+      }) async {
+        final ProviderContainer c = await pump(
+          tester,
+          extra: <Object>[
+            if (suggestions)
+              searchSuggestionsProvider.overrideWith(_ManySuggestions.new),
+          ],
+          seed: first
+              ? (ProviderContainer c) => c
+                    .read(searchFiltersControllerProvider.notifier)
+                    .setQuery('мас')
+              : null,
+        );
+        expect(pairs(), 1);
+        return c;
+      }
+
+      Future<void> type(WidgetTester tester, String value) async {
+        await tester.showKeyboard(find.byKey(field));
+        await tester.enterText(find.byKey(field), value);
+        await tester.pumpAndSettle();
+      }
+
+      void expectSearched(
+        WidgetTester tester,
+        ProviderContainer c,
+        String value,
+      ) {
+        expect(text(tester), value);
+        expect(c.read(searchQueryDraftControllerProvider), value);
+        expect(find.byKey(message), findsNothing);
+        expect(pairs(), 1);
+      }
+
+      Future<void> priceSort(WidgetTester tester) async {
+        await tester.tap(find.byKey(const Key('results_sort_button')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(Key('sort_option_${SearchSort.priceAsc.name}')),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      final Map<String, Future<void> Function(WidgetTester)> ways =
+          <String, Future<void> Function(WidgetTester)>{
+            'the arrow': (WidgetTester t) =>
+                t.tap(find.byKey(const Key('results_back_button'))),
+            'system back': (WidgetTester t) async {
+              await t.binding.handlePopRoute();
+            },
+            'a tap beside the list': (WidgetTester t) => t.tapAt(
+              t
+                      .getRect(find.byKey(const Key('results_search_overlay')))
+                      .bottomLeft +
+                  const Offset(4, -4),
+            ),
+          };
+      for (final MapEntry<String, Future<void> Function(WidgetTester)> way
+          in ways.entries) {
+        for (final bool submit in <bool>[true, false]) {
+          testWidgets('«ма»${submit ? ' and the search key' : ''}, closed by '
+              '${way.key}: the searched text is back, no request', (
+            tester,
+          ) async {
+            final ProviderContainer c = await searched(tester);
+            await type(tester, 'ма');
+            if (submit) {
+              await tester.testTextInput.receiveAction(TextInputAction.search);
+              await tester.pumpAndSettle();
+              expect(find.byKey(message), findsOneWidget);
+            }
+
+            await way.value(tester);
+            await tester.pumpAndSettle();
+
+            expectSearched(tester, c, 'мас');
+            await priceSort(tester);
+            expect(pairs(), 2);
+            expect(masterCalls.last.query, 'мас');
+          });
+        }
+      }
+
+      testWidgets('5 letters, suggestions closed: the searched text', (
+        tester,
+      ) async {
+        final ProviderContainer c = await searched(tester);
+        await type(tester, 'масаж');
+
+        await tester.tap(find.byKey(const Key('results_back_button')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(list), findsNothing);
+        expectSearched(tester, c, 'мас');
+      });
+
+      testWidgets('a first search without text: the field is empty again', (
+        tester,
+      ) async {
+        final ProviderContainer c = await searched(tester, first: false);
+        await type(tester, 'ма');
+
+        await tester.tap(find.byKey(const Key('results_back_button')));
+        await tester.pumpAndSettle();
+
+        expectSearched(tester, c, '');
+      });
+
+      testWidgets('2 letters, then the sort pill: the searched text', (
+        tester,
+      ) async {
+        final ProviderContainer c = await searched(tester, suggestions: false);
+        await type(tester, 'ма');
+
+        await priceSort(tester);
+
+        expect(text(tester), 'мас');
+        expect(c.read(searchQueryDraftControllerProvider), 'мас');
+        expect(pairs(), 2);
+        expect(masterCalls.last.query, 'мас');
+      });
+
+      testWidgets('a name without suggestions, then a new sort: one search '
+          'with both', (tester) async {
+        final ProviderContainer c = await searched(tester, suggestions: false);
+        await type(tester, 'петро');
+
+        await priceSort(tester);
+
+        expect(pairs(), 2);
+        expect(masterCalls.last.query, 'петро');
+        expect(masterCalls.last.sort, SearchSort.priceAsc);
+        expect(c.read(searchFiltersControllerProvider).query, 'петро');
+        expect(text(tester), 'петро');
+      });
+
+      testWidgets('the searched text typed back, then a new sort: the sort '
+          'applies, one search', (tester) async {
+        await searched(tester, suggestions: false);
+        await type(tester, 'ма');
+        await tester.enterText(find.byKey(field), 'мас');
+        await tester.pump();
+
+        await priceSort(tester);
+
+        expect(pairs(), 2);
+        expect(masterCalls.last.query, 'мас');
+        expect(masterCalls.last.sort, SearchSort.priceAsc);
+      });
+
+      testWidgets('leaving with 2 letters: draft and query are the searched '
+          'text', (tester) async {
+        final ProviderContainer c = await searched(tester, suggestions: false);
+        await type(tester, 'ма');
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+
+        expect(c.read(searchQueryDraftControllerProvider), 'мас');
+        expect(c.read(searchFiltersControllerProvider).query, 'мас');
+      });
+
+      // The draft is emptied by a session end in the same step as the close:
+      // nothing of the old account may come back into it.
+      for (final MapEntry<String, void Function(WidgetTester)> way
+          in <String, void Function(WidgetTester)>{
+            'the overlay is closed': (WidgetTester t) => t
+                .widget<GestureDetector>(
+                  find.byKey(const Key('results_search_overlay')),
+                )
+                .onTap!(),
+            'the field loses focus': (WidgetTester t) => t
+                .widget<ResultsSearchHeader>(find.byType(ResultsSearchHeader))
+                .onQueryFocusChange(false),
+          }.entries) {
+        testWidgets('sign-out, then ${way.key} with 2 letters: the draft stays '
+            'empty', (tester) async {
+          final SettableAuthNotifier auth = SettableAuthNotifier(harnessUser());
+          final ProviderContainer c = await pump(
+            tester,
+            extra: <Object>[
+              authProvider.overrideWith(() => auth),
+              searchSuggestionsProvider.overrideWith(_ManySuggestions.new),
+            ],
+            ready: (ProviderContainer c) => c.read(authProvider.future),
+            seed: (ProviderContainer c) => c
+                .read(searchFiltersControllerProvider.notifier)
+                .setQuery('мас'),
+          );
+          await type(tester, 'ма');
+
+          auth.signOut();
+          way.value(tester);
+          await tester.pumpAndSettle();
+
+          expect(c.read(searchQueryDraftControllerProvider), isEmpty);
+          expect(c.read(searchFiltersControllerProvider).query, isNull);
+        });
+      }
+
+      testWidgets('the draft emptied before the carried text is written: it '
+          'is not written', (tester) async {
+        final ProviderContainer c = await searched(tester, suggestions: false);
+        await type(tester, 'петро');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        // Registered after the page's own listener: runs between it and its
+        // deferred write.
+        c.listen<SearchFilters>(
+          composedSearchFiltersProvider,
+          (_, _) =>
+              c.read(searchQueryDraftControllerProvider.notifier).setDraft(''),
+        );
+
+        c
+            .read(searchFiltersControllerProvider.notifier)
+            .setSort(SearchSort.priceAsc);
+        await tester.pumpAndSettle();
+
+        expect(c.read(searchQueryDraftControllerProvider), isEmpty);
+        expect(c.read(searchFiltersControllerProvider).query, 'мас');
+        expect(masterCalls.map((SearchFilters f) => f.query), <String>['мас']);
+      });
+
+      for (final (double width, double scale) in <(double, double)>[
+        (320, 1.0),
+        (360, 1.0),
+        (320, 1.3),
+        (360, 1.3),
+      ]) {
+        testWidgets('the message panel covers the pill row at '
+            '${width.toInt()} dp, text $scale (D12)', (tester) async {
+          tester.view.physicalSize = Size(width, 800);
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await searched(tester, suggestions: false);
+          await type(tester, 'ма');
+          await tester.testTextInput.receiveAction(TextInputAction.search);
+          await tester.pumpAndSettle();
+
+          final Finder panel = find.ancestor(
+            of: find.byKey(message),
+            matching: find.byType(NeumorphicCard),
+          );
+          expect(panel, findsOneWidget);
+          final Rect covered = tester.getRect(panel);
+          final Rect pill = tester.getRect(
+            find.byKey(const Key('results_place')),
+          );
+          expect(covered.top, lessThanOrEqualTo(pill.top));
+          expect(covered.bottom, greaterThanOrEqualTo(pill.bottom));
+          expect(tester.takeException(), isNull);
+        });
+      }
     });
 
     testWidgets('a text not searched yet is applied when the page is left', (
@@ -2446,6 +2747,105 @@ void main() {
   // photos, and the skeleton has the card's tree (D9).
   // -------------------------------------------------------------------------
 
+  group('a new search starts at the top (phase 778 D7)', () {
+    // Short cards under one sort, tall ones (a photo row) under the other.
+    _MockSearchRepository repo() {
+      final _MockSearchRepository r = _MockSearchRepository();
+      when(
+        () => r.searchMasters(
+          filters: any(named: 'filters'),
+          page: any(named: 'page'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((Invocation i) async {
+        final SearchFilters f =
+            i.namedArguments[const Symbol('filters')] as SearchFilters;
+        final int page = i.namedArguments[const Symbol('page')] as int;
+        final bool tall = f.sort == SearchSort.priceAsc;
+        return _page<MasterSearchItem>(
+          <MasterSearchItem>[
+            for (int n = page * 12; n < page * 12 + 12; n++)
+              tall
+                  ? _master('m$n').copyWith(
+                      photos: <PortfolioPhoto>[
+                        PortfolioPhoto(
+                          id: 'm$n-p0',
+                          url: 'https://bad.example/0.jpg',
+                        ),
+                      ],
+                      photoCount: 1,
+                    )
+                  : _master('m$n'),
+          ],
+          page: page,
+          totalPages: 2,
+        );
+      });
+      when(
+        () => r.searchSalons(
+          filters: any(named: 'filters'),
+          page: any(named: 'page'),
+          cancelToken: any(named: 'cancelToken'),
+        ),
+      ).thenAnswer((_) async => _page<SalonSearchItem>(const []));
+      return r;
+    }
+
+    ScrollPosition position(WidgetTester tester) => tester
+        .widget<ScrollView>(find.byKey(const Key('results_list')))
+        .controller!
+        .position;
+
+    ProviderContainer containerOf(WidgetTester tester) =>
+        ProviderScope.containerOf(
+          tester.element(find.byType(SearchResultsScreen)),
+        );
+
+    testWidgets('scrolled down in short cards, a sort with tall cards', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        _host(repo(), favorites: _MockFavoriteRepository()),
+      );
+      await tester.pumpAndSettle();
+      position(tester).jumpTo(900);
+      await tester.pumpAndSettle();
+
+      containerOf(tester)
+          .read(searchFiltersControllerProvider.notifier)
+          .setSort(SearchSort.priceAsc);
+      await tester.pumpAndSettle();
+
+      expect(position(tester).pixels, 0);
+      expect(
+        tester.getTopLeft(find.byKey(const Key('results_count'))).dy,
+        greaterThanOrEqualTo(
+          tester.getTopLeft(find.byKey(const Key('results_list'))).dy,
+        ),
+      );
+      await tester.pump(const Duration(seconds: 1));
+      expect(position(tester).pixels, 0);
+    });
+
+    testWidgets('the next page and a heart keep the offset', (tester) async {
+      final _MockFavoriteRepository favorites = _MockFavoriteRepository();
+      when(() => favorites.add(any())).thenAnswer((_) async {});
+      await tester.pumpWidget(_host(repo(), favorites: favorites));
+      await tester.pumpAndSettle();
+
+      final ScrollPosition p = position(tester);
+      p.jumpTo(p.maxScrollExtent);
+      final double offset = p.pixels;
+      await tester.pumpAndSettle();
+      expect(p.maxScrollExtent, greaterThan(offset));
+      expect(p.pixels, offset);
+
+      await tester.tap(find.byKey(const Key('favorite_master_m11')));
+      await tester.pumpAndSettle();
+      expect(p.pixels, offset);
+    });
+  });
+
   group('photo rows (phase 760)', () {
     MasterSearchItem withPhotos(String id, int n) => _master(id).copyWith(
       photos: <PortfolioPhoto>[
@@ -2499,7 +2899,7 @@ void main() {
       expect(offset, greaterThan(0));
 
       final ScrollPosition list = tester
-          .widget<ListView>(find.byKey(const Key('results_list')))
+          .widget<ScrollView>(find.byKey(const Key('results_list')))
           .controller!
           .position;
       list.jumpTo(list.maxScrollExtent);

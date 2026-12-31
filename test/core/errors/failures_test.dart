@@ -9,6 +9,9 @@
 // Test count: 6 `testWidgets` (one per concrete `Failure` subtype) + 1 unit
 // test for `ValidationFailure.fieldErrors` storage.
 
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:dio/dio.dart';
@@ -70,6 +73,37 @@ Future<String> _resolveMessage(WidgetTester tester, Failure failure) async {
 }
 
 void main() {
+  testWidgets('a client conflict in another year names it (778 D1)', (
+    tester,
+  ) async {
+    late String message;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: <Override>[
+          clockProvider.overrideWithValue(() => DateTime.utc(2026, 6, 15, 12)),
+        ],
+        child: MaterialApp(
+          locale: const Locale('uk', 'UA'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+            builder: (ctx) {
+              message = ClientBookingConflictFailure(
+                providerView: true,
+                startsAt: DateTime.utc(2027, 3, 9, 8),
+                endsAt: DateTime.utc(2027, 3, 9, 8, 25),
+              ).userMessage(ctx);
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(message, contains('вт, 9 бер 2027 · 10:00–10:25'));
+  });
+
   group('Failure.userMessage — Ukrainian locale', () {
     testWidgets('NetworkFailure returns errNetwork', (tester) async {
       final l10n = await _pumpAndGetL10n(tester);

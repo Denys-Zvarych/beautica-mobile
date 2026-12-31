@@ -35,6 +35,7 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 
 import '../../domain/salon_booking_confirm_args.dart';
 import 'booking_comment_field.dart';
@@ -88,7 +89,10 @@ class SalonAppointmentCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final String dateLabel = formatFullDate(appointment.startAt);
+    final String dateLabel = formatFullDate(
+      appointment.startAt,
+      now: clockNow(context),
+    );
     final String timeLabel = formatTimeRange(
       appointment.startAt,
       appointment.durationMinutes,

@@ -636,16 +636,14 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
           ),
           const SizedBox(height: VelvetSpacing.md),
         ],
-        // `CalendarWeekdayBar` and `calendarBody` (which wraps the shared
-        // `MonthCalendar`) are deliberately left UNWRAPPED here — both
-        // already self-pad horizontally by the same `VelvetSpacing.lg`
-        // (`CalendarWeekdayBar`'s self-pad and `MonthCalendar`'s own outer
-        // inset match exactly as of the month_calendar.dart alignment fix),
-        // exactly matching `SlotDateScreen`. Adding another horizontal
-        // Padding around either is the double-padding bug this file is
-        // fixed for — see the outer `SingleChildScrollView`'s comment in
-        // `build()`.
-        const CalendarWeekdayBar(),
+        // `calendarBody` (the shared `MonthCalendar`) is left UNWRAPPED: it
+        // pads itself by `VelvetSpacing.lg`. `CalendarWeekdayBar` has no
+        // horizontal padding of its own, so it gets the same inset here, as in
+        // `SlotDateScreen`; without it the letters are not over their columns.
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: VelvetSpacing.lg),
+          child: CalendarWeekdayBar(),
+        ),
         const SizedBox(height: VelvetSpacing.xs),
         calendarBody,
       ],

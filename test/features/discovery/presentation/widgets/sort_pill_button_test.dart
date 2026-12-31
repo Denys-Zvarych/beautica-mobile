@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../../helpers/field_focus.dart';
 import '../../../../helpers/pump_app.dart';
 
 AppLocalizations _l10n(WidgetTester tester) =>
@@ -144,5 +145,33 @@ void main() {
       equals(l10n.searchSortButtonLabel),
       reason: 'the control keeps its accessible button label',
     );
+  });
+
+  testWidgets('the keyboard does not come back after the sheet (778 D9)', (
+    tester,
+  ) async {
+    const Key field = Key('other_field');
+    await tester.pumpApp(
+      Scaffold(
+        body: Column(
+          children: <Widget>[
+            const TextField(key: field),
+            SortPillButton(activeSort: SearchSort.priceAsc, onSelected: (_) {}),
+          ],
+        ),
+      ),
+    );
+    await tester.enterText(find.byKey(field), 'ма');
+    await tester.pump();
+    expect(fieldHasFocus(tester, find.byKey(field)), isTrue);
+
+    await tester.tap(find.byKey(const Key('results_sort_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(Key('sort_option_${SearchSort.priceDesc.name}')),
+    );
+    await tester.pumpAndSettle();
+
+    expect(fieldHasFocus(tester, find.byKey(field)), isFalse);
   });
 }

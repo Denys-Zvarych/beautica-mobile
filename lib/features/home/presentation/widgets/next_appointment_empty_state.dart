@@ -12,7 +12,7 @@
 // without a Riverpod provider dependency.
 
 import 'package:flutter/material.dart';
-import 'package:beautica_mobile/core/navigation/single_flight.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../../core/theme/velvet_geometry.dart';
 import '../../../../l10n/app_localizations.dart';
@@ -59,7 +59,8 @@ class NextAppointmentEmptyState extends StatelessWidget {
               icon: Icons.event_busy_rounded,
               message: l10n.homeHubNoUpcomingAppointments,
               ctaLabel: l10n.homeHubFindMaster,
-              onCta: () => context.pushOnce(RouteNames.clientSearch),
+              // A tab root: change the tab, do not stack it on Home (778 D13).
+              onCta: () => context.go(RouteNames.clientSearch),
             ),
           ),
         ),

@@ -607,6 +607,38 @@ void main() {
       'master-archive-day-header-${kyivDayOf(instant).toIso8601String()}',
     );
 
+    testWidgets('a header of another year carries the year (778 D1)', (
+      tester,
+    ) async {
+      stubList(<Booking>[
+        _booking(
+          id: 'a',
+          status: BookingStatus.completed,
+          // future-date-ok: fixed date judged against the pinned clockProvider only.
+          startAt: DateTime.utc(2027, 3, 9, 8),
+        ),
+      ]);
+
+      await pump(
+        tester,
+        extraOverrides: <Object>[
+          // future-date-ok: fixed date judged against the pinned clockProvider only.
+          clockProvider.overrideWithValue(() => DateTime.utc(2026, 6, 15, 12)),
+        ],
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(
+          // future-date-ok: fixed date judged against the pinned clockProvider only.
+          of: find.byKey(headerKeyFor(DateTime.utc(2027, 3, 9, 8))),
+          // i18n-finder-ok: the date label under test
+          matching: find.text('вт, 9 бер 2027'),
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets(
       'bookings on the SAME Kyiv day render under exactly ONE header; a '
       'different day gets a SEPARATE header, newest-first order preserved '
@@ -641,7 +673,13 @@ void main() {
           _booking(id: 'c', status: BookingStatus.completed, startAt: otherDay),
         ]);
 
-        await pump(tester);
+        // The fixtures' year, so the headers carry none (778 D1).
+        await pump(
+          tester,
+          extraOverrides: <Object>[
+            clockProvider.overrideWithValue(() => DateTime.utc(2024, 12, 1)),
+          ],
+        );
         await tester.pumpAndSettle();
 
         expect(find.byKey(headerKeyFor(sameDayLater)), findsOneWidget);

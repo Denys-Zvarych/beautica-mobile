@@ -76,6 +76,30 @@ Key _removeKeyFor(MasterService service) =>
     Key('booking-summary-remove-${service.id}');
 
 void main() {
+  testWidgets('a window without a year is not cut at 320 dp, text 1.3', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    const String window = 'вт, 14 лип · 14:00–18:30';
+    await tester.pumpApp(
+      _bar(showChosenWindow: true, chosenWindowLabel: window),
+    );
+    await tester.pumpAndSettle();
+
+    final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        // i18n-finder-ok: the label passed into the bar by this test.
+        of: find.text(window),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(paragraph.didExceedMaxLines, isFalse);
+  });
+
   group('itemized list — collapsed by default', () {
     testWidgets('with a single service selected, the item is hidden until '
         'the toggle is tapped', (tester) async {

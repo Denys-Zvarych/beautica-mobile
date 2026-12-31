@@ -175,4 +175,21 @@ void main() {
     },
     builder: _screen,
   );
+
+  // Phase 778 D12: the «too short» message on its panel, over the pill row.
+  goldenTest(
+    'results header with the too short message',
+    fileName: 'results_header_message_360',
+    constraints: BoxConstraints.tight(const Size(_width, _height)),
+    pumpWidget: goldenPumpWidget(
+      width: _width,
+      overrides: _overrides(filled: false),
+    ),
+    pumpBeforeTest: (WidgetTester tester) async {
+      await tester.enterText(find.byKey(const Key('search_query_field')), 'ма');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+    },
+    builder: _screen,
+  );
 }

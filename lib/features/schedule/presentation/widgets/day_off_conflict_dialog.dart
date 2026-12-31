@@ -57,6 +57,7 @@ import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart' show kyivDaysBetween;
 
 import 'package:beautica_mobile/shared/widgets/destructive_action.dart';
@@ -224,18 +225,21 @@ class _DayOffConflictDialogState extends State<DayOffConflictDialog>
   }
 
   String _subline(AppLocalizations l10n, DayOffConflictPreview p) {
+    final DateTime now = clockNow(context);
     switch (p.kind) {
       case DayOffChangeKind.singleDay:
-        return l10n.dayOffConflictSublineDayOff(formatFullDate(p.from));
+        return l10n.dayOffConflictSublineDayOff(
+          formatFullDate(p.from, now: now),
+        );
       case DayOffChangeKind.dateRange:
         final int days = kyivDaysBetween(p.from, p.to) + 1;
         final String range =
-            '${formatFullDate(p.from)} – ${formatFullDate(p.to)}';
+            '${formatFullDate(p.from, now: now)} – ${formatFullDate(p.to, now: now)}';
         return '${l10n.dayOffConflictSublineDayOff(range)} · '
             '${l10n.dayOffConflictSublineDayCount(days)}';
       case DayOffChangeKind.narrowedHours:
         return l10n.dayOffConflictSublineNarrowedHours(
-          formatFullDate(p.from),
+          formatFullDate(p.from, now: now),
           p.hoursLabel ?? '',
         );
     }

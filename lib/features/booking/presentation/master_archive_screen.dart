@@ -109,6 +109,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 
 import '../application/booking_calendar_invalidation.dart';
@@ -1349,7 +1350,10 @@ class _ArchiveDayHeader extends StatelessWidget {
     // so it takes the group's REPRESENTATIVE INSTANT — never `entry.kyivDay`
     // itself, which is a date token, not an instant (see that field's doc
     // and `kyiv_day.dart`'s date-token-vs-instant warning).
-    final String label = formatBookingDayHeader(entry.representativeInstant);
+    final String label = formatBookingDayHeader(
+      entry.representativeInstant,
+      now: clockNow(context),
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         VelvetSpacing.xs,

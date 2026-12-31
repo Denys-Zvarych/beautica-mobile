@@ -32,6 +32,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../../helpers/field_focus.dart';
+
+final Provider<AsyncValue<List<Oblast>>> _staticOblasts =
+    Provider<AsyncValue<List<Oblast>>>(
+      (_) => const AsyncData<List<Oblast>>(<Oblast>[_oblast]),
+    );
+
 // ---------------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------------
@@ -656,5 +663,59 @@ void main() {
         reason: 'the tap on the last row selected it',
       );
     });
+  });
+
+  testWidgets('the keyboard does not come back after the sheet (778 D9)', (
+    tester,
+  ) async {
+    const Key field = Key('other_field');
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp.router(
+          locale: const Locale('uk'),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          // The sheet's close button pops through go_router.
+          routerConfig: GoRouter(
+            routes: <RouteBase>[
+              GoRoute(
+                path: '/',
+                builder: (_, _) => Scaffold(
+                  body: Builder(
+                    builder: (BuildContext context) => Column(
+                      children: <Widget>[
+                        const TextField(key: field),
+                        TextButton(
+                          key: const Key('open_sheet'),
+                          onPressed: () => showLocalityPickerSheet<Oblast>(
+                            context: context,
+                            provider: _staticOblasts,
+                            labelOf: (Oblast o) => o.name,
+                            idOf: (Oblast o) => o.id,
+                            titleLabel: 'title',
+                            onRetry: () {},
+                          ),
+                          child: const SizedBox.square(dimension: 48),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byKey(field), 'ма');
+    await tester.pump();
+    expect(fieldHasFocus(tester, find.byKey(field)), isTrue);
+
+    await tester.tap(find.byKey(const Key('open_sheet')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('locality_picker_close')));
+    await tester.pumpAndSettle();
+
+    expect(fieldHasFocus(tester, find.byKey(field)), isFalse);
   });
 }

@@ -49,7 +49,7 @@ Finder _tile(String owner, int i) =>
     find.byKey(Key('portfolio-photo-${FakeBackend.searchPhotoId(owner, i)}'));
 
 double _listOffset(WidgetTester tester) =>
-    tester.widget<ListView>(_list).controller!.offset;
+    tester.widget<ScrollView>(_list).controller!.offset;
 
 /// The horizontal offset of the row holding [tile].
 double _rowOffset(WidgetTester tester, Finder tile) =>

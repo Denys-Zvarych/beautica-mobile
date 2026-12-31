@@ -43,6 +43,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../../helpers/calendar_columns.dart';
 import '../../../../helpers/pump_app.dart';
 
 /// Drives [masterId] from the DATE phase into the TIME phase directly
@@ -245,6 +246,35 @@ List<String> _renderedGroupLabels(WidgetTester tester) => tester
     .toList(growable: false);
 
 void main() {
+  group('MasterSchedulePage — weekday letters (phase 778 D8)', () {
+    for (final double width in <double>[360, 414]) {
+      testWidgets('${width.toInt()} dp: each over its day column', (
+        tester,
+      ) async {
+        tester.view.physicalSize = Size(width, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpApp(
+          const Scaffold(
+            body: MasterSchedulePage(
+              schedule: _kSchedule,
+              avatarGradient: <Color>[Color(0xFFB89A7A), Color(0xFF6A4A28)],
+            ),
+          ),
+          overrides: <Object>[
+            slotRepositoryProvider.overrideWith(
+              (_) => _AlwaysWorkingCountingSlotRepository(),
+            ),
+            clockProvider.overrideWithValue(() => _kClockInstant),
+          ],
+        );
+        await tester.pumpAndSettle();
+
+        expectWeekdayLettersOverColumns(tester);
+      });
+    }
+  });
+
   group('MasterSchedulePage — Kyiv-anchored "today" (mobile-qa, 2026-08-03, '
       'backlog :226)', () {
     testWidgets(

@@ -13136,7 +13136,7 @@ final class FakeBackend {
         lastSearchSuggestionsDistrictId =
             reqJson['location.districtId'] as String?;
 
-        if (q.contains('бров')) {
+        if (q == 'бр' || q.contains('бров')) {
           return _okList(<Map<String, dynamic>>[
             <String, dynamic>{
               'type': 'CATEGORY',

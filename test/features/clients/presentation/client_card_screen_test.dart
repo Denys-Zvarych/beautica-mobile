@@ -785,6 +785,34 @@ void main() {
       expect(find.text(l10n.clientHistoryTitle), findsOneWidget);
     });
 
+    testWidgets('the next visit of another year carries it, history does not '
+        '(778 D1)', (tester) async {
+      await _pump(
+        tester,
+        _Repo(
+          card: (ref) => _card(ref),
+          pages: <List<ClientVisit>>[
+            <ClientVisit>[
+              _visit(
+                'next',
+                DateTime.utc(2027, 3, 9, 8),
+                status: BookingStatus.confirmed,
+              ),
+              // Last year: it stands under its month heading.
+              _visit('p1', DateTime.utc(2025, 3, 10, 8)),
+            ],
+          ],
+        ),
+      );
+
+      // i18n-finder-ok: the date labels under test
+      expect(find.textContaining('вівторок, 9 березня 2027'), findsOneWidget);
+      // i18n-finder-ok: the date labels under test
+      expect(find.textContaining('пн, 10 бер, '), findsOneWidget);
+      // i18n-finder-ok: the date labels under test
+      expect(find.textContaining('10 бер 2025'), findsNothing);
+    });
+
     testWidgets('no upcoming visit → no «Наступний візит»', (tester) async {
       await _pump(
         tester,

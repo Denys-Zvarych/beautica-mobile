@@ -50,6 +50,7 @@ import '../domain/booking.dart';
 import '../domain/booking_success_args.dart';
 import '../domain/create_master_booking_request.dart' show WalkInGuest;
 import 'widgets/booking_recap.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 import 'package:beautica_mobile/shared/widgets/success_secondary_button.dart';
 
 import 'widgets/booking_success_scaffold.dart';
@@ -407,7 +408,7 @@ class _BookingSuccessScreenState extends ConsumerState<BookingSuccessScreen> {
           dense: true,
           addressLine: _addressLine,
           addressDetail: _addressDetail,
-          dateLabel: formatFullDate(startAt),
+          dateLabel: formatFullDate(startAt, now: clockNow(context)),
           timeLabel: formatTimeRange(startAt, _totalDurationMinutes),
           selections: _selections,
           // AUDIT-FIX CYCLE 3 (FIX 2) — no OS-calendar export on the walk-in
@@ -493,7 +494,7 @@ class _BookingSuccessScreenState extends ConsumerState<BookingSuccessScreen> {
         provider: provider,
         providerRole: CalendarProviderRole.master,
         dateTime:
-            '${formatFullDate(startAt)}, '
+            '${formatFullDate(startAt, now: clockNow(context))}, '
             '${formatTimeRange(startAt, _totalDurationMinutes)}',
         address: location,
         price: priceLabel,

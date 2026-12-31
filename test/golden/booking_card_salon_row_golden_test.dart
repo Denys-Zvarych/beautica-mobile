@@ -39,9 +39,11 @@
 // matrix — that's already covered by
 // `booking_surfaces_overflow_test.dart`'s 9-cell stress grid.
 //
-// CLOCK: `_kStart` is a pinned past UTC literal; none of these three cells
-// read a live clock.
+// CLOCK: pinned to `_kNow`. The stub and the spoken date carry the year of a
+// booking outside the current one (778 D1), so a live clock would repaint the
+// baseline on 1 January.
 
+import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/booking_card.dart';
@@ -51,10 +53,14 @@ import 'helpers/golden_pump.dart';
 
 final DateTime _kStart = DateTime.utc(2026, 6, 10, 9);
 
+// The card shows the year of another year (778 D1): pin «this year».
+final DateTime _kNow = DateTime.utc(2026, 6, 15, 12);
+
 Booking _booking({
   required String id,
   required BookingStatus status,
   required String salonName,
+  DateTime? startAt,
 }) => Booking(
   id: id,
   masterId: 'master-$id',
@@ -67,8 +73,8 @@ Booking _booking({
   serviceName: 'Манікюр з покриттям',
   durationMinutes: 90,
   price: 650,
-  startAt: _kStart,
-  endAt: _kStart.add(const Duration(minutes: 90)),
+  startAt: startAt ?? _kStart,
+  endAt: (startAt ?? _kStart).add(const Duration(minutes: 90)),
   status: status,
   canReview: false,
 );
@@ -79,7 +85,10 @@ void main() {
     fileName: 'booking_card_salon_row_360_1x',
     constraints: BoxConstraints.tight(const Size(360, 900)),
     textScaleFactor: 1.0,
-    pumpWidget: goldenPumpWidget(width: 360),
+    pumpWidget: goldenPumpWidget(
+      width: 360,
+      overrides: <Object>[clockProvider.overrideWithValue(() => _kNow)],
+    ),
     builder: () => GoldenTestGroup(
       columns: 1,
       children: <Widget>[
@@ -117,6 +126,40 @@ void main() {
             onOpenDetails: () {},
           ),
         ),
+      ],
+    ),
+  );
+
+  // Phase 778 D1: another year under the month, on a fixed line break.
+  goldenTest(
+    'booking card with a year 360dp text-1x',
+    fileName: 'booking_card_year_360_1x',
+    constraints: BoxConstraints.tight(const Size(360, 900)),
+    textScaleFactor: 1.0,
+    pumpWidget: goldenPumpWidget(
+      width: 360,
+      overrides: <Object>[clockProvider.overrideWithValue(() => _kNow)],
+    ),
+    builder: () => GoldenTestGroup(
+      columns: 1,
+      children: <Widget>[
+        for (final (String name, String id, DateTime start)
+            in <(String, String, DateTime)>[
+              ('March of next year', 'd', DateTime.utc(2027, 3, 9, 9)),
+              ('longest month name', 'e', DateTime.utc(2027, 11, 9, 9)),
+            ])
+          GoldenTestScenario(
+            name: name,
+            child: BookingCard(
+              booking: _booking(
+                id: id,
+                status: BookingStatus.confirmed,
+                salonName: 'Lviv Nails Studio',
+                startAt: start,
+              ),
+              onOpenDetails: () {},
+            ),
+          ),
       ],
     ),
   );

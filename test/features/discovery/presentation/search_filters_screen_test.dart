@@ -48,6 +48,7 @@
 
 import 'dart:async';
 
+import 'package:beautica_mobile/shared/widgets/edge_fade.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
@@ -86,6 +87,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../helpers/fakes/fake_auth_repository.dart';
+import '../../../helpers/field_focus.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
 import '../../../helpers/overflow_guard.dart';
 
@@ -1235,88 +1237,228 @@ void main() {
   // doc). This group therefore covers the query-length gate only; settlement
   // presence/absence is covered separately under "settlement carried to
   // results" below.
+  // Phase 778 D3: the button is not dimmed at 1–2 letters, it explains.
   group('ClientSearchScreen — CTA query-length gate', () {
-    NeumorphicButton cta(WidgetTester tester) =>
-        tester.widget<NeumorphicButton>(
-          find.byKey(const Key('search_show_masters_cta')),
+    const Key field = Key('search_query_field');
+    const Key button = Key('search_show_masters_cta');
+    const Key message = Key('search_query_min_length_hint');
+
+    Future<void> type(WidgetTester tester, String text) async {
+      await tester.enterText(find.byKey(field), text);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tapButton(WidgetTester tester) async {
+      await tester.tap(find.byKey(button));
+      await tester.pumpAndSettle();
+    }
+
+    void expectNoPage() {
+      expect(find.byKey(const Key('test-results-sink')), findsNothing);
+      expect(_pushedFilters, isNull);
+    }
+
+    for (final String term in <String>['м', 'ма']) {
+      testWidgets('«$term»: no error while typing; the button and the search '
+          'key show the message and open nothing', (tester) async {
+        await _pumpScreen(tester, withRouter: true);
+        await tester.pumpAndSettle();
+
+        await type(tester, term);
+        expect(find.byKey(message), findsNothing);
+        expect(
+          tester.widget<NeumorphicButton>(find.byKey(button)).onPressed,
+          isNotNull,
         );
 
-    testWidgets('a 1-character term DISABLES the CTA', (tester) async {
-      await _pumpScreen(tester, withRouter: true);
-      await tester.pumpAndSettle();
+        // Twice: one message, no page.
+        await tapButton(tester);
+        await tapButton(tester);
+        expect(find.byKey(message), findsOneWidget);
+        expectNoPage();
 
-      await tester.enterText(find.byKey(const Key('search_query_field')), 'м');
+        // Gone with the next change of the text.
+        await type(
+          tester,
+          '$term'
+          'н',
+        );
+        expect(find.byKey(message), findsNothing);
+        await type(tester, term);
+        expect(find.byKey(message), findsNothing);
+
+        await tester.testTextInput.receiveAction(TextInputAction.search);
+        await tester.pumpAndSettle();
+        expect(find.byKey(message), findsOneWidget);
+        expectNoPage();
+      });
+    }
+
+    testWidgets('suggestions stay under the message', (tester) async {
+      // A server row, or the debounced empty answer drops the local one.
+      await _pumpScreen(
+        tester,
+        withRouter: true,
+        suggestionRepository: _FakeSearchSuggestionRepository(
+          resolve: (String term, String? cityId, String? districtId) async =>
+              const <SearchSuggestion>[
+                SearchSuggestion(
+                  type: SearchSuggestionType.category,
+                  label: 'Манікюр',
+                  categoryKey: 'NAILS',
+                ),
+              ],
+        ),
+      );
       await tester.pumpAndSettle();
+      await type(tester, 'ма');
+      final Finder list = find.byKey(const Key('search_suggestion_list'));
+      expect(list, findsOneWidget);
+      expect(find.byKey(message), findsNothing);
+
+      await tapButton(tester);
 
       expect(
-        cta(tester).onPressed,
-        isNull,
-        reason:
-            'the user must not be able to reach results with a term the '
-            'backend will not honour',
+        tester.getTopLeft(list).dy,
+        greaterThan(tester.getTopLeft(find.byKey(message)).dy),
       );
     });
 
-    testWidgets('a 2-character term DISABLES the CTA, and tapping is inert', (
+    testWidgets('a scrolled page goes to the top, where the message is', (
       tester,
     ) async {
       await _pumpScreen(tester, withRouter: true);
       await tester.pumpAndSettle();
-
-      await tester.enterText(find.byKey(const Key('search_query_field')), 'ма');
+      tester.view.physicalSize = const Size(360, 640);
+      await tester.pumpAndSettle();
+      await type(tester, 'ма');
+      final ScrollPosition page = tester
+          .widget<ListView>(find.byType(ListView).first)
+          .controller!
+          .position;
+      page.jumpTo(page.maxScrollExtent);
       await tester.pumpAndSettle();
 
-      expect(cta(tester).onPressed, isNull);
+      await tapButton(tester);
 
-      await tester.tap(find.byKey(const Key('search_show_masters_cta')));
-      await tester.pumpAndSettle();
-
-      expect(find.byKey(const Key('test-results-sink')), findsNothing);
-      expect(
-        _pushedFilters,
-        isNull,
-        reason: 'the old behaviour pushed a search for the PREVIOUS term',
-      );
+      expect(page.pixels, 0);
+      expect(find.byKey(message).hitTestable(), findsOneWidget);
     });
 
-    testWidgets('an EMPTY box leaves the CTA enabled', (tester) async {
-      await _pumpScreen(tester, withRouter: true);
-      await tester.pumpAndSettle();
-
-      await tester.enterText(find.byKey(const Key('search_query_field')), 'ма');
-      await tester.pumpAndSettle();
-      expect(cta(tester).onPressed, isNull);
-
-      // Escape hatch 1: clear the box. A filters-only search is legitimate, so
-      // an empty term is NOT an error and must not keep the CTA disabled.
-      await tester.enterText(find.byKey(const Key('search_query_field')), '');
-      await tester.pumpAndSettle();
-
-      expect(cta(tester).onPressed, isNotNull);
-    });
-
-    testWidgets('completing the term to 3 characters RE-ENABLES the CTA', (
+    testWidgets('«Скинути фільтри» empties the field: no message', (
       tester,
     ) async {
       await _pumpScreen(tester, withRouter: true);
       await tester.pumpAndSettle();
+      await type(tester, 'ма');
+      await tapButton(tester);
 
-      await tester.enterText(find.byKey(const Key('search_query_field')), 'ма');
-      await tester.pumpAndSettle();
-      expect(cta(tester).onPressed, isNull);
-
-      // Escape hatch 2: finish the word.
-      await tester.enterText(
-        find.byKey(const Key('search_query_field')),
-        'ман',
-      );
+      await tester.tap(find.byKey(const Key('search_clear_filters')));
       await tester.pumpAndSettle();
 
-      expect(cta(tester).onPressed, isNotNull);
+      expect(find.byKey(message), findsNothing);
+      await tapButton(tester);
+      expect(find.byKey(const Key('test-results-sink')), findsOneWidget);
+    });
 
-      await tester.tap(find.byKey(const Key('search_show_masters_cta')));
+    testWidgets('an EMPTY box is no error: the button opens the results', (
+      tester,
+    ) async {
+      await _pumpScreen(tester, withRouter: true);
       await tester.pumpAndSettle();
+      await type(tester, 'ма');
+      await type(tester, '');
+
+      await tapButton(tester);
+
+      expect(find.byKey(const Key('test-results-sink')), findsOneWidget);
+    });
+
+    testWidgets('3 characters open the results with the term', (tester) async {
+      await _pumpScreen(tester, withRouter: true);
+      await tester.pumpAndSettle();
+      await type(tester, 'ман');
+
+      await tapButton(tester);
+
       expect(_pushedFilters?.query, 'ман');
+    });
+  });
+
+  group('ClientSearchScreen — soft edges (phase 778 D5)', () {
+    bool edge(WidgetTester tester, Alignment alignment) => tester
+        .widgetList<EdgeFade>(find.byType(EdgeFade))
+        .firstWhere((EdgeFade f) => f.alignment == alignment)
+        .visible;
+
+    ScrollPosition page(WidgetTester tester) => tester
+        .widget<ListView>(find.byType(ListView).first)
+        .controller!
+        .position;
+
+    testWidgets('each edge only while there is more; on when the keyboard '
+        'opens; a sideways row changes nothing', (tester) async {
+      await _pumpScreen(tester);
+      await tester.pumpAndSettle();
+      // Tall surface: nothing to scroll.
+      expect(edge(tester, Alignment.topCenter), isFalse);
+      expect(edge(tester, Alignment.bottomCenter), isFalse);
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 1800);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      expect(edge(tester, Alignment.topCenter), isFalse);
+      expect(edge(tester, Alignment.bottomCenter), isTrue);
+
+      page(tester).jumpTo(page(tester).maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(edge(tester, Alignment.topCenter), isTrue);
+      expect(edge(tester, Alignment.bottomCenter), isFalse);
+    });
+
+    testWidgets('the category row does not switch the edges', (tester) async {
+      await _pumpScreen(tester, categories: const AsyncData(_eightCategories));
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(360, 2400);
+      await tester.pumpAndSettle();
+      expect(edge(tester, Alignment.bottomCenter), isFalse);
+
+      final Finder rail = find.byType(CategoryRailTile).first;
+      await tester.drag(rail, const Offset(-200, 0));
+      await tester.pumpAndSettle();
+
+      expect(edge(tester, Alignment.topCenter), isFalse);
+      expect(edge(tester, Alignment.bottomCenter), isFalse);
+    });
+
+    testWidgets('a tap goes through a soft edge', (tester) async {
+      await _pumpScreen(tester);
+      await tester.pumpAndSettle();
+      final Finder field = find.byKey(const Key('search_city_value'));
+      final Finder list = find.byType(ListView).first;
+      final double cta = 2400 - tester.getRect(list).bottom;
+      // The settlement field ends 4 dp above the end of the list: under the
+      // bottom fade.
+      tester.view.physicalSize = Size(
+        900,
+        tester.getRect(field).bottom + 4 + cta,
+      );
+      await tester.pumpAndSettle();
+      expect(edge(tester, Alignment.bottomCenter), isTrue);
+      expect(
+        tester.getRect(field).bottom,
+        greaterThan(tester.getRect(list).bottom - 28),
+      );
+
+      await tester.tapAt(
+        Offset(tester.getCenter(field).dx, tester.getRect(field).bottom - 6),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('settlement_option_$_kCityWithDistrictsId')),
+        findsOneWidget,
+      );
     });
   });
 
@@ -1870,6 +2012,51 @@ void main() {
       expect(searchRatingNumber(await _uk(), 4), '4,0');
       expect(searchRatingNumber(await _uk(), 4.5), '4,5');
       expect(searchRatingNumber(en, 4.5), '4.5');
+    });
+  });
+
+  group('ClientSearchScreen — the keyboard does not come back (778 D9)', () {
+    const Key field = Key('search_query_field');
+
+    Future<void> backFromResults(WidgetTester tester) async {
+      expect(find.byKey(const Key('test-results-sink')), findsOneWidget);
+      GoRouter.of(
+        tester.element(find.byKey(const Key('test-results-sink'))),
+      ).pop();
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('after «Показати майстрів»', (tester) async {
+      await _pumpScreen(tester, withRouter: true);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(field), 'манікюр');
+      await tester.pumpAndSettle();
+      expect(fieldHasFocus(tester, find.byKey(field)), isTrue);
+
+      await tester.tap(find.byKey(const Key('search_show_masters_cta')));
+      await tester.pumpAndSettle();
+      await backFromResults(tester);
+
+      expect(fieldHasFocus(tester, find.byKey(field)), isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+
+    testWidgets('after a tapped suggestion', (tester) async {
+      await _pumpScreen(tester, withRouter: true);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(field), 'мані');
+      // Not settled: the fake's empty server answer would drop the local row.
+      await tester.pump();
+      expect(fieldHasFocus(tester, find.byKey(field)), isTrue);
+
+      await tester.tap(
+        find.byKey(const Key('search_suggestion_category_NAILS')),
+      );
+      await tester.pumpAndSettle();
+      await backFromResults(tester);
+
+      expect(fieldHasFocus(tester, find.byKey(field)), isFalse);
+      expect(tester.testTextInput.isVisible, isFalse);
     });
   });
 }

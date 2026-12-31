@@ -30,12 +30,14 @@
 // go_router only — back/filter use context.pop(); cards push the public-profile
 // routes.
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
+import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
@@ -144,7 +146,16 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
     if (_textDirty) {
       // After the frame: providers must not change while the tree unmounts.
       final SearchFiltersController controller = _controller;
-      Future<void>.microtask(controller.commitQueryDraft);
+      final String typed = _query.text.trim();
+      if (isBelowSearchMinimum(typed)) {
+        // Too short to search: the searched text comes back (778 D10).
+        final String searched = _filters.query ?? '';
+        Future<void>.microtask(
+          () => controller.revertQueryDraft(typed: typed, searched: searched),
+        );
+      } else {
+        Future<void>.microtask(controller.commitQueryDraft);
+      }
     }
     _lifecycle.dispose();
     _query.dispose();
@@ -289,21 +300,65 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
   }
 
   void _onPickSuggestion(SearchSuggestion suggestion) {
-    _closeOverlay();
+    FocusManager.instance.primaryFocus?.unfocus();
+    _shortSubmitted.value = false;
     _textDirty = false;
     _controller.applySuggestion(suggestion);
   }
 
+  /// The client gives up: the field goes back to the searched text (778 D10).
   void _closeOverlay() {
+    _revertQuery();
     FocusManager.instance.primaryFocus?.unfocus();
     _shortSubmitted.value = false;
   }
 
+  void _revertQuery() {
+    final String searched = _filters.query ?? '';
+    _textDirty = false;
+    // Before the field changes; refused after a sign-out in the same step.
+    _controller.revertQueryDraft(typed: _query.text.trim(), searched: searched);
+    _query.text = searched;
+  }
+
+  void _onQueryFocusChange(bool focused) {
+    _queryFocused.value = focused;
+    // Left with 1 or 2 letters and no message (778 D10).
+    if (!focused &&
+        _textDirty &&
+        !_shortSubmitted.value &&
+        isBelowSearchMinimum(_query.text)) {
+      _revertQuery();
+    }
+  }
+
+  /// What the controllers say changed. A long enough text typed here and not
+  /// searched yet goes along (778 D10): writing it brings one more change with
+  /// both, so there is one search.
+  void _onFiltersChanged(SearchFilters next) {
+    if (_textDirty && !_queryFocused.value) {
+      final String draft = ref.read(searchQueryDraftControllerProvider);
+      if (draft.isNotEmpty &&
+          !isBelowSearchMinimum(draft) &&
+          draft != next.query) {
+        _textDirty = false;
+        // Not inside the notification: a provider cannot change twice in one.
+        Future<void>.microtask(() {
+          // A sign-out in between has emptied the draft: nothing to carry.
+          if (mounted &&
+              ref.read(searchQueryDraftControllerProvider) == draft) {
+            _controller.setQuery(draft);
+          }
+        });
+        return;
+      }
+    }
+    _applyFilters(next);
+  }
+
   bool get _overlayOpen =>
-      (_queryFocused.value || _shortSubmitted.value) &&
-      (isBelowSearchMinimum(_query.text) ||
-          (_queryFocused.value &&
-              ref.read(searchSuggestionsProvider).isNotEmpty));
+      (_shortSubmitted.value && isBelowSearchMinimum(_query.text)) ||
+      (_queryFocused.value && ref.read(searchSuggestionsProvider).isNotEmpty);
 
   /// The arrow closes the suggestions first, then leaves.
   void _onBack() => _overlayOpen ? _closeOverlay() : _openFilters();
@@ -424,7 +479,7 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
     // The one way a search starts: what the controllers say changed.
     ref.listen<SearchFilters>(
       composedSearchFiltersProvider,
-      (_, SearchFilters next) => _applyFilters(next),
+      (_, SearchFilters next) => _onFiltersChanged(next),
     );
     ref.listen<int>(searchDateExpiredProvider, (_, _) {
       showInfoSnack(
@@ -435,6 +490,7 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
     });
     ref.listen<String>(searchQueryDraftControllerProvider, (_, String next) {
       if (_query.text.trim() == next) return;
+      _shortSubmitted.value = false;
       _query.text = next;
       _textDirty = false;
     });
@@ -499,11 +555,11 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
                 child: _HeaderHost(
                   filters: _filters,
                   queryController: _query,
+                  queryErrorGate: _shortSubmitted,
                   onQueryChanged: _onQueryChanged,
                   onQuerySubmitted: _onQuerySubmitted,
                   onQueryCleared: _onQueryCleared,
-                  onQueryFocusChange: (bool focused) =>
-                      _queryFocused.value = focused,
+                  onQueryFocusChange: _onQueryFocusChange,
                   onPickPlace: _pickPlace,
                   onClearPlace: _clearPlace,
                   onPickDate: _pickDates,
@@ -617,6 +673,7 @@ class _HeaderHost extends ConsumerWidget {
   const _HeaderHost({
     required this.filters,
     required this.queryController,
+    required this.queryErrorGate,
     required this.onQueryChanged,
     required this.onQuerySubmitted,
     required this.onQueryCleared,
@@ -632,6 +689,7 @@ class _HeaderHost extends ConsumerWidget {
 
   final SearchFilters filters;
   final TextEditingController queryController;
+  final ValueListenable<bool> queryErrorGate;
   final ValueChanged<String> onQueryChanged;
   final ValueChanged<String> onQuerySubmitted;
   final VoidCallback onQueryCleared;
@@ -733,6 +791,7 @@ class _HeaderHost extends ConsumerWidget {
     final DateTime? from = filters.dateFrom;
     return ResultsSearchHeader(
       queryController: queryController,
+      queryErrorGate: queryErrorGate,
       onQueryChanged: onQueryChanged,
       onQuerySubmitted: onQuerySubmitted,
       onQueryCleared: onQueryCleared,
@@ -784,15 +843,15 @@ class _SearchOverlay extends StatelessWidget {
     listenable: Listenable.merge(<Listenable>[query, focused, shortSubmitted]),
     builder: (BuildContext context, _) => Consumer(
       builder: (BuildContext context, WidgetRef ref, _) {
-        final bool tooShort =
-            (focused.value || shortSubmitted.value) &&
-            isBelowSearchMinimum(query.text);
+        // D4: the message only once a search was tried.
+        final bool message =
+            shortSubmitted.value && isBelowSearchMinimum(query.text);
         // Watched only while the field has focus: the suggestion pipeline
         // (and the categories it reads) stays asleep otherwise.
-        final List<SearchSuggestion> suggestions = focused.value && !tooShort
+        final List<SearchSuggestion> suggestions = focused.value
             ? ref.watch(searchSuggestionsProvider)
             : const <SearchSuggestion>[];
-        final bool open = tooShort || suggestions.isNotEmpty;
+        final bool open = message || suggestions.isNotEmpty;
         // System back closes the overlay before it leaves the page.
         return PopScope(
           canPop: !open,
@@ -800,7 +859,7 @@ class _SearchOverlay extends StatelessWidget {
             if (!didPop) onClose();
           },
           child: open
-              ? _overlay(context, tooShort, suggestions)
+              ? _overlay(context, message, suggestions)
               : const SizedBox.shrink(),
         );
       },
@@ -809,7 +868,7 @@ class _SearchOverlay extends StatelessWidget {
 
   Widget _overlay(
     BuildContext context,
-    bool tooShort,
+    bool message,
     List<SearchSuggestion> suggestions,
   ) {
     // Part of the field for tap-outside: a press on a row must not close the
@@ -831,19 +890,49 @@ class _SearchOverlay extends StatelessWidget {
                 VelvetSpacing.lg,
                 VelvetSpacing.lg + MediaQuery.paddingOf(context).bottom,
               ),
-              child: tooShort
-                  ? Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        AppLocalizations.of(context).searchQueryMinLengthError,
-                        key: const Key('search_query_min_length_hint'),
-                        style: VelvetText.feedback(BrandColors.error),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  // Opaque, the panel of the suggestions (778 D12).
+                  if (message)
+                    NeumorphicCard(
+                      padding: const EdgeInsets.all(VelvetSpacing.md),
+                      radius: VelvetRadii.field,
+                      clipContent: true,
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            const Icon(
+                              Icons.error_outline,
+                              size: 15,
+                              color: BrandColors.error,
+                            ),
+                            const SizedBox(width: VelvetSpacing.xs + 2),
+                            Expanded(
+                              child: Text(
+                                AppLocalizations.of(
+                                  context,
+                                ).searchQueryMinLengthError,
+                                key: const Key('search_query_min_length_hint'),
+                                style: VelvetText.feedback(BrandColors.error),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    )
-                  : SearchSuggestionList(
+                    ),
+                  if (message && suggestions.isNotEmpty)
+                    const SizedBox(height: VelvetSpacing.sm),
+                  if (suggestions.isNotEmpty)
+                    SearchSuggestionList(
                       suggestions: suggestions,
                       onPick: onPick,
                     ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1016,34 +1105,47 @@ class _ResultsListState extends State<_ResultsList> {
     final SearchResultsState data = widget.data;
     // +1 trailing slot for the load-more spinner when another page exists.
     final int extra = data.hasMore ? 1 : 0;
-    return ListView.separated(
+    // Not a `ListView`: only the SLIVER is keyed by the filters, so a new search
+    // builds new rows measured from 0, while the list, its position and its key
+    // stay (phase 778 D7). Kept rows would move the offset after the jump to the
+    // top when the new cards are taller.
+    return CustomScrollView(
       key: const Key('results_list'),
       controller: widget.scrollController,
-      // + the shell's bottom nav, which the body runs behind.
-      padding:
-          kResultsListPadding +
-          EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
-      itemCount: data.items.length + extra,
-      separatorBuilder: (_, _) => const SizedBox(height: VelvetSpacing.md),
-      itemBuilder: (BuildContext context, int i) {
-        if (i >= data.items.length) {
-          return const _LoadMoreSpinner();
-        }
-        if (i > 0) return _cardFor(data.items[i]);
-        // The count shares the first item and is painted after the card (bottom
-        // to top), or the card highlight would wash the text out. Outside the
-        // card cache: the number can change while the card does not.
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          verticalDirection: VerticalDirection.up,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            _cardFor(data.items[i]),
-            const SizedBox(height: VelvetSpacing.sm),
-            ResultsCountRow(total: data.totalFound),
-          ],
-        );
-      },
+      semanticChildCount: data.items.length + extra,
+      slivers: <Widget>[
+        SliverPadding(
+          // + the shell's bottom nav, which the body runs behind.
+          padding:
+              kResultsListPadding +
+              EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+          sliver: SliverList.separated(
+            key: ValueKey<SearchFilters>(widget.activeFilters),
+            itemCount: data.items.length + extra,
+            separatorBuilder: (_, _) =>
+                const SizedBox(height: VelvetSpacing.md),
+            itemBuilder: (BuildContext context, int i) {
+              if (i >= data.items.length) {
+                return const _LoadMoreSpinner();
+              }
+              if (i > 0) return _cardFor(data.items[i]);
+              // The count shares the first item and is painted after the card (bottom
+              // to top), or the card highlight would wash the text out. Outside the
+              // card cache: the number can change while the card does not.
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                verticalDirection: VerticalDirection.up,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  _cardFor(data.items[i]),
+                  const SizedBox(height: VelvetSpacing.sm),
+                  ResultsCountRow(total: data.totalFound),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }

@@ -181,6 +181,7 @@ import '../domain/create_master_booking_request.dart';
 import 'client_card_opener.dart';
 import 'widgets/booking_cta_footer.dart';
 import 'widgets/booking_recap.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 import 'package:beautica_mobile/shared/widgets/success_secondary_button.dart';
 
 import 'widgets/booking_success_scaffold.dart';
@@ -842,7 +843,10 @@ class _SalonDoneStep extends StatelessWidget {
           // D3 — the SERVER's window (`formatSlotTimeRange`, a real
           // persisted `endAt` — see `_DoneStep`'s identical note in the
           // master wizard for the derived-vs-persisted split).
-          dateLabel: formatFullDate(appointment.startAt),
+          dateLabel: formatFullDate(
+            appointment.startAt,
+            now: clockNow(context),
+          ),
           timeLabel: formatSlotTimeRange(
             appointment.startAt,
             appointment.endAt,

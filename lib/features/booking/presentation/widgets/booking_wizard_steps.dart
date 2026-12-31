@@ -163,6 +163,7 @@ import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
 import 'package:beautica_mobile/shared/formatters/duration_minutes.dart';
 import 'package:beautica_mobile/shared/formatters/service_price_display.dart';
 import 'package:beautica_mobile/shared/formatters/ua_phone_input_formatter.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 import 'package:beautica_mobile/shared/util/e164_ua_phone.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/success_secondary_button.dart';
@@ -1033,7 +1034,7 @@ class ConfirmStep extends ConsumerWidget {
             key: const Key('master-create-booking-confirm-card'),
             masterCard: masterCard,
             showAddress: false,
-            dateLabel: formatFullDate(startAt),
+            dateLabel: formatFullDate(startAt, now: clockNow(context)),
             timeLabel: formatTimeRange(startAt, totalDurationMinutes),
             // See `isMultiPath`'s doc just above `build`'s return: legacy
             // `service:` renders via `singleSelection:` (byte-identical to

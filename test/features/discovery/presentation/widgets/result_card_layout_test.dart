@@ -38,6 +38,8 @@ import 'package:mocktail/mocktail.dart';
 import '../../../../helpers/fake_media_cache.dart';
 import '../../../../helpers/pump_app.dart';
 
+import '../../../../helpers/field_focus.dart';
+
 class _AuthFreeFavoriteToggleNotifier extends FavoriteToggleNotifier {
   @override
   Map<FavoriteTarget, FavoriteEntry> build() =>
@@ -128,6 +130,8 @@ Future<List<String>> _pump(
   // Non-null → these replace the two delegate fakes, so the REAL portfolio
   // providers (with their cache window) run over fake repositories.
   List<Object>? portfolioOverrides,
+  // A text field above the card, for the keyboard tests (778 D9).
+  bool withField = false,
 }) async {
   _reads.clear();
   final List<String> pushed = <String>[];
@@ -142,7 +146,10 @@ Future<List<String>> _pump(
               ref.watch(authProvider);
               return ListView(
                 padding: EdgeInsets.symmetric(horizontal: hostPadding),
-                children: <Widget>[card],
+                children: <Widget>[
+                  if (withField) const TextField(key: Key('other_field')),
+                  card,
+                ],
               );
             },
           ),
@@ -680,5 +687,47 @@ void main() {
       hostPadding: 24,
     );
     expect(find.byType(PortfolioTile, skipOffstage: false), findsNWidgets(5));
+  });
+
+  group('the keyboard does not come back (778 D9)', () {
+    const Key field = Key('other_field');
+
+    Future<void> typeSomething(WidgetTester tester) async {
+      await tester.enterText(find.byKey(field), 'ма');
+      await tester.pump();
+      expect(fieldHasFocus(tester, find.byKey(field)), isTrue);
+    }
+
+    testWidgets('after the profile', (tester) async {
+      await _pump(
+        tester,
+        MasterResultCard(master: _master(photos: 1)),
+        withField: true,
+      );
+      await typeSomething(tester);
+
+      await tester.tap(find.byKey(const Key('master_card_m1')));
+      await tester.pumpAndSettle();
+      GoRouter.of(tester.element(find.byKey(const Key('profile_stub')))).pop();
+      await tester.pumpAndSettle();
+
+      expect(fieldHasFocus(tester, find.byKey(field)), isFalse);
+    });
+
+    testWidgets('after a photo', (tester) async {
+      await _pump(
+        tester,
+        MasterResultCard(master: _master(photos: 1)),
+        withField: true,
+      );
+      await typeSomething(tester);
+
+      await tester.tap(_tile('p0'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(PortfolioPhotoViewer.closeKey));
+      await tester.pumpAndSettle();
+
+      expect(fieldHasFocus(tester, find.byKey(field)), isFalse);
+    });
   });
 }

@@ -9,6 +9,7 @@
 // `salon_master` baseline (which never had a row) passed UNCHANGED through
 // that change and is the regression proof.
 
+import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
@@ -31,7 +32,15 @@ class _NoOpScreenProtection extends ScreenProtectionManager {
 }
 
 // A far-future, fixed instant: deterministic labels, never `isPast`.
-final DateTime _start = DateTime(2099, 3, 14, 10);
+// future-date-ok: fixed date judged against the pinned clock only.
+final DateTime _start = DateTime.utc(2099, 3, 14, 8);
+
+// The header shows the year of another year (778 D1): the clock sits in the
+// fixture's year, so the baseline does not move.
+final _clock = clockProvider.overrideWithValue(
+  // instant-ok: a pinned instant in the fixture's year
+  () => DateTime.utc(2099, 1, 15, 12),
+);
 
 final Booking _guest = Booking(
   id: 'b1',
@@ -92,6 +101,7 @@ void main() {
     pumpWidget: goldenPumpWidget(
       width: width,
       overrides: <Object>[
+        _clock,
         screenProtectionProvider.overrideWithValue(_NoOpScreenProtection()),
         authProvider.overrideWith(
           () => FixedRoleAuth(UserRole.independentMaster),
@@ -129,6 +139,7 @@ void main() {
       pumpWidget: goldenPumpWidget(
         width: width,
         overrides: <Object>[
+          _clock,
           screenProtectionProvider.overrideWithValue(_NoOpScreenProtection()),
           authProvider.overrideWith(
             () => FixedRoleAuth(UserRole.independentMaster),
@@ -151,6 +162,7 @@ void main() {
     pumpWidget: goldenPumpWidget(
       width: width,
       overrides: <Object>[
+        _clock,
         screenProtectionProvider.overrideWithValue(_NoOpScreenProtection()),
         authProvider.overrideWith(
           () => FixedRoleAuth(UserRole.independentMaster),
@@ -180,6 +192,7 @@ void main() {
       pumpWidget: goldenPumpWidget(
         width: width,
         overrides: <Object>[
+          _clock,
           screenProtectionProvider.overrideWithValue(_NoOpScreenProtection()),
           authProvider.overrideWith(() => FixedRoleAuth(role)),
           bookingDetailProvider('b1').overrideWith((ref) async => booking),
@@ -203,6 +216,7 @@ void main() {
     pumpWidget: goldenPumpWidget(
       width: width,
       overrides: <Object>[
+        _clock,
         screenProtectionProvider.overrideWithValue(_NoOpScreenProtection()),
         authProvider.overrideWith(() => FixedRoleAuth(UserRole.client)),
         bookingDetailProvider('b1').overrideWith((ref) async => _registered),

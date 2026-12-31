@@ -6,6 +6,7 @@ import 'package:beautica_mobile/features/discovery/presentation/widgets/results_
 import 'package:beautica_mobile/features/discovery/presentation/widgets/sort_options_sheet.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../../../helpers/overflow_guard.dart';
@@ -192,6 +193,19 @@ void main() {
       }
     });
   }
+
+  testWidgets('the short hint is not cut at 360 dp (778 D6)', (tester) async {
+    await _pump(tester, count: 3);
+    final String hint = AppLocalizations.of(
+      tester.element(find.byType(ResultsSearchHeader)),
+    ).searchResultsFieldHint;
+
+    final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.text(hint), matching: find.byType(RichText)),
+    );
+    expect(paragraph.didExceedMaxLines, isFalse);
+    expect(tester.getSize(find.byType(ResultsSearchHeader)).height, 144);
+  });
 
   testWidgets('a tap on the number opens the filters', (tester) async {
     final (_Calls calls, _) = await _pump(tester, count: 3);

@@ -48,6 +48,7 @@ import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 
 import 'labelled_row.dart';
 import 'section_rule.dart';
@@ -112,6 +113,7 @@ class ClientBookingConflictDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final ClientBookingConflictFailure conflict = preview.conflict;
+    final DateTime now = clockNow(context);
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -150,7 +152,7 @@ class ClientBookingConflictDialog extends StatelessWidget {
                   value: preview.newServiceNames,
                   detail:
                       '${preview.newMasterName} · '
-                      '${formatBookingWindow(preview.newStart, preview.newEnd)}',
+                      '${formatBookingWindow(preview.newStart, preview.newEnd, now: now)}',
                   compactText: true,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -164,7 +166,11 @@ class ClientBookingConflictDialog extends StatelessWidget {
                   // client-actor dialog) — degrade to the window alone.
                   value:
                       conflict.serviceName ??
-                      formatBookingWindow(conflict.startsAt, conflict.endsAt),
+                      formatBookingWindow(
+                        conflict.startsAt,
+                        conflict.endsAt,
+                        now: now,
+                      ),
                   detail: conflict.serviceName == null
                       ? conflict.masterName
                       : <String>[
@@ -172,6 +178,7 @@ class ClientBookingConflictDialog extends StatelessWidget {
                           formatBookingWindow(
                             conflict.startsAt,
                             conflict.endsAt,
+                            now: now,
                           ),
                         ].join(' · '),
                   compactText: true,

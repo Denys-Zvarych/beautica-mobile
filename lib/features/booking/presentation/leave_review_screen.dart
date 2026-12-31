@@ -40,6 +40,7 @@ import 'package:beautica_mobile/features/review/presentation/review_surface_inva
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
 
 import '../application/booking_detail_notifier.dart';
@@ -236,7 +237,7 @@ class _Form extends StatelessWidget {
             ? booking.salonName!
             : l10n.reviewMasterRoleIndependent);
     final String visitContext =
-        '${booking.serviceName} · ${formatFullDate(booking.startAt)}';
+        '${booking.serviceName} · ${formatFullDate(booking.startAt, now: clockNow(context))}';
 
     // The master's PUBLIC rating, surfaced here so the client can see (and
     // reach) the reviews other clients left before writing their own — the

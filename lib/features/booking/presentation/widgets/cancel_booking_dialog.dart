@@ -44,6 +44,7 @@ import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 
 import '../../domain/booking.dart';
 import '../../domain/booking_display_x.dart';
@@ -150,7 +151,7 @@ class _CancelBookingDialogState extends State<CancelBookingDialog> {
                 const SectionRule(dense: true),
                 LabelledRow(
                   label: l10n.bookingWhenLabel,
-                  value: formatFullDate(b.startAt),
+                  value: formatFullDate(b.startAt, now: clockNow(context)),
                   detail: formatTimeRange(b.startAt, b.durationMinutes),
                   compactText: true,
                 ),
