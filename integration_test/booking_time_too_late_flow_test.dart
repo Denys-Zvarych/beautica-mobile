@@ -198,6 +198,15 @@ void main() {
     );
     // Visible without any scrolling by the test.
     expect(find.text(l10n.errConflict).hitTestable(), findsOneWidget);
+    expect(
+      tester
+          .getRect(find.byKey(const Key('booking-confirm-submit-error')))
+          .bottom,
+      lessThanOrEqualTo(
+        tester.getRect(find.byKey(const Key('booking-confirm-submit-cta'))).top,
+      ),
+      reason: 'the whole box sits above the button',
+    );
     expect(repo.booked, 0);
 
     router.pop();

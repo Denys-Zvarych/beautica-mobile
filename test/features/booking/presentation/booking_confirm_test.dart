@@ -990,22 +990,25 @@ void main() {
         expect(rect.bottom, lessThanOrEqualTo(view.bottom));
       }
 
-      Future<void> refuse(
+      Future<_FakeAppointmentRepository> refuse(
         WidgetTester tester,
         BookingConfirmArgs args, {
         _RecordingRescheduleRepository? bookings,
       }) async {
+        final _FakeAppointmentRepository appointments =
+            _FakeAppointmentRepository(
+              errorToThrow: const ConflictFailure(),
+              rescheduleItemErrorToThrow: const ConflictFailure(),
+            );
         await pump(
           tester,
           args: args,
           slots: _CountingSlotRepository(),
-          appointments: _FakeAppointmentRepository(
-            errorToThrow: const ConflictFailure(),
-            rescheduleItemErrorToThrow: const ConflictFailure(),
-          ),
+          appointments: appointments,
           bookings: bookings,
         );
         await submit(tester);
+        return appointments;
       }
 
       for (final (Size dp, double scale) in const <(Size, double)>[
@@ -1016,7 +1019,10 @@ void main() {
         testWidgets('${dp.width.toInt()} dp x$scale: after a 409 and after '
             'the second press', (tester) async {
           size(tester, dp, scale);
-          await refuse(tester, _confirmArgs(services: long));
+          final _FakeAppointmentRepository appointments = await refuse(
+            tester,
+            _confirmArgs(services: long),
+          );
           expectWholeBoxVisible(tester);
 
           // Scrolled back up by hand, the same error again.
@@ -1025,10 +1031,47 @@ void main() {
             const Offset(0, 3000),
           );
           await tester.pumpAndSettle();
+          final Finder box = find.byKey(
+            const Key('booking-confirm-submit-error'),
+          );
+          expect(
+            tester.getRect(box).bottom,
+            greaterThan(
+              tester.getRect(find.byType(SingleChildScrollView)).bottom,
+            ),
+            reason: 'out of sight before the second press',
+          );
           await submit(tester);
+          expect(appointments.requests, hasLength(2));
           expectWholeBoxVisible(tester);
         });
       }
+
+      testWidgets('the unavailable banner, 320 dp x2.0', (tester) async {
+        size(tester, const Size(320, 640), 2);
+        await pump(
+          tester,
+          args: _confirmArgs(services: long),
+          slots: _CountingSlotRepository(),
+          appointments: _FakeAppointmentRepository(
+            errorToThrow: const BookingUnavailableFailure(),
+          ),
+        );
+        await submit(tester);
+
+        final Finder banner = find.byKey(
+          const Key('booking-unavailable-banner'),
+        );
+        expect(find.text(l10nOf(tester).bookingErrUnavailable), findsOneWidget);
+        final Rect view = tester.getRect(
+          find.ancestor(
+            of: banner,
+            matching: find.byType(SingleChildScrollView),
+          ),
+        );
+        expect(tester.getRect(banner).top, greaterThanOrEqualTo(view.top));
+        expect(tester.getRect(banner).bottom, lessThanOrEqualTo(view.bottom));
+      });
 
       testWidgets('reschedule, 320 dp x2.0', (tester) async {
         size(tester, const Size(320, 640), 2);

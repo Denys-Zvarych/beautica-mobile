@@ -286,6 +286,17 @@ class _SearchQueryFieldState extends State<SearchQueryField> {
     );
   }
 
+  /// The room after the text: the cross's only while it shows (phase 782 D4).
+  Widget _trailingGap() {
+    const Widget plain = SizedBox(width: VelvetSpacing.md);
+    if (widget.onClear == null) return plain;
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: widget.controller,
+      builder: (BuildContext context, TextEditingValue value, _) =>
+          value.text.isEmpty ? plain : const SizedBox(width: 40),
+    );
+  }
+
   Widget _field({required bool showError}) {
     final Widget well = NeumorphicInset(
       radius: 28,
@@ -340,7 +351,7 @@ class _SearchQueryFieldState extends State<SearchQueryField> {
                 ),
               ),
             ),
-            SizedBox(width: widget.onClear == null ? VelvetSpacing.md : 40),
+            _trailingGap(),
           ],
         ),
       ),

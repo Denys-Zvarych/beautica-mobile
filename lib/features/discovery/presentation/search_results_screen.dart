@@ -44,6 +44,7 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/core/time/clock_provider.dart';
+import 'package:beautica_mobile/features/location/domain/settlement.dart';
 import 'package:beautica_mobile/shared/formatters/uk_calendar.dart';
 import 'package:beautica_mobile/shared/time/client_booking_horizon.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
@@ -703,10 +704,12 @@ class _HeaderHost extends ConsumerWidget {
   final VoidCallback onFilter;
 
   /// The place pill: the district once chosen, else the city.
-  String? _placeLabel(AppLocalizations l10n, SearchFilterLabels labels) =>
-      labels.districtName ??
-      savedSettlementShortLabel(l10n, labels.citySettlement) ??
-      labels.cityName;
+  String? _placeLabel(AppLocalizations l10n, SearchFilterLabels labels) {
+    final String? city = labels.cityName;
+    return labels.districtName ??
+        savedSettlementShortLabel(l10n, labels.citySettlement) ??
+        (city == null ? null : shortSettlementLabel(city));
+  }
 
   /// Category, each service, price, rating. Place, date and text are never chips.
   List<ResultsFilterChip> _chips(WidgetRef ref, AppLocalizations l10n) {

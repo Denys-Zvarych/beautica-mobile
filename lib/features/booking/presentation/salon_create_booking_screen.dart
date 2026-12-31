@@ -376,7 +376,10 @@ class _SalonCreateBookingScreenState
     _selectionController.toggleService(service.id);
   }
 
-  void _goTo(_BookingStep s) => setState(() => _step = s);
+  void _goTo(_BookingStep s) => setState(() {
+    if (s == _BookingStep.confirm) _errorKey = GlobalKey();
+    _step = s;
+  });
 
   /// M684 — the lone-page back target: this salon's «Записи».
   String get _backFallback => isValidIdSegment(widget.salonId)
@@ -399,8 +402,10 @@ class _SalonCreateBookingScreenState
     setState(() => _step = _BookingStep.values[_step.index - 1]);
   }
 
-  /// The confirm step's error box, so a failure can scroll it into view.
-  final GlobalKey _errorKey = GlobalKey();
+  /// The confirm step's error box, so a failure can scroll it into view. A
+  /// new one per entry to the step ([_goTo]): the page fading out keeps the
+  /// old one, so the two never clash.
+  GlobalKey _errorKey = GlobalKey();
 
   Future<void> _submit() async {
     // PHASE 256 — mirrors `master_create_booking_screen.dart`'s identical

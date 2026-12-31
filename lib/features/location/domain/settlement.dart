@@ -143,6 +143,11 @@ String? composeSavedSettlementLabel(
   );
 }
 
+/// Only the settlement of a composed label («м. Львів, Львівська обл.» gives
+/// «м. Львів»), for a narrow field; a label without «, » stays whole. The
+/// composed label always starts with the name (phase 782 D1).
+String shortSettlementLabel(String label) => label.split(', ').first;
+
 /// Composes the user-visible label for one settlement row (phase-346 D4).
 ///
 /// Two forms, chosen by [Settlement.hromadaName]'s nullability and nothing

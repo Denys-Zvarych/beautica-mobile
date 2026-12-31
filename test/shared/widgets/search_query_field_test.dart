@@ -285,6 +285,61 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('360 dp x1.3: the empty field gives the hint the full width; '
+        'with text the cross does not cover it and nothing moves', (
+      tester,
+    ) async {
+      final TextEditingController c = TextEditingController();
+      addTearDown(c.dispose);
+      await tester.pumpApp(
+        Scaffold(
+          body: Align(
+            alignment: Alignment.topCenter,
+            child: SearchQueryField(
+              fieldKey: _fieldKey,
+              controller: c,
+              hintText: _hintText,
+              minLengthError: _minLengthError,
+              onChanged: (_) {},
+              onClear: c.clear,
+            ),
+          ),
+        ),
+        width: 360,
+        textScaleFactor: 1.3,
+      );
+      final Finder well = find.byType(NeumorphicInset);
+      final Finder input = find.byKey(_fieldKey);
+      final Rect emptyWell = tester.getRect(well);
+      final Rect emptyInput = tester.getRect(input);
+      // As without [SearchQueryField.onClear].
+      expect(emptyWell.right - emptyInput.right, VelvetSpacing.md);
+
+      await tester.enterText(input, 'манікюр з покриттям та дизайном нігтів');
+      await tester.pump();
+      expect(tester.getRect(well), emptyWell);
+      expect(tester.getRect(input).left, emptyInput.left);
+      expect(
+        tester.getRect(input).right,
+        // The drawn cross; its 48 dp tap box reaches 8 dp further.
+        lessThanOrEqualTo(
+          tester
+              .getRect(
+                // The glyph's own box; the Icon takes the whole 48 dp.
+                find.descendant(
+                  of: find.byKey(clearKey),
+                  matching: find.byType(RichText),
+                ),
+              )
+              .left,
+        ),
+      );
+
+      await tester.tap(find.byKey(clearKey));
+      await tester.pump();
+      expect(tester.getRect(input), emptyInput);
+    });
+
     testWidgets('slimHeight: a slim well in a 48 dp target, fixed size, no '
         'error line', (tester) async {
       final TextEditingController c = TextEditingController();

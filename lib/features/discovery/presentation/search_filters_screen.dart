@@ -254,6 +254,13 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
     context.pushOnce(RouteNames.clientSearchResults, extra: filters);
   }
 
+  /// The field's cross: empties the text only, searches nothing (782 D2).
+  void _onClearQuery() {
+    _shortTried.value = false;
+    _searchController.clear();
+    ref.read(searchFiltersControllerProvider.notifier).setQuery('');
+  }
+
   /// Mirrors a draft change made while this screen is covered back into its
   /// text box.
   ///
@@ -303,6 +310,7 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
                   scrollController: _scrollController,
                   errorGate: _shortTried,
                   onSubmitQuery: _onSubmitQuery,
+                  onClearQuery: _onClearQuery,
                   searchController: _searchController,
                   onSettlement: _onSettlement,
                   onClearSettlement: _clearSettlement,
@@ -511,6 +519,7 @@ class _SearchFiltersBody extends ConsumerWidget {
     required this.scrollController,
     required this.errorGate,
     required this.onSubmitQuery,
+    required this.onClearQuery,
     required this.searchController,
     required this.onSettlement,
     required this.onClearSettlement,
@@ -523,6 +532,7 @@ class _SearchFiltersBody extends ConsumerWidget {
   final ScrollController scrollController;
   final ValueNotifier<bool> errorGate;
   final ValueChanged<String> onSubmitQuery;
+  final VoidCallback onClearQuery;
   final TextEditingController searchController;
   final void Function(String settlementId, String label) onSettlement;
   final VoidCallback onClearSettlement;
@@ -557,15 +567,15 @@ class _SearchFiltersBody extends ConsumerWidget {
               end: 0.4,
               // No debounce: this screen never fetches — it only writes the
               // applied query onto the keepAlive controller, and nothing reads
-              // it until «Показати майстрів» is tapped. This is the app's ONLY
-              // free-text search input; the results screen has no field, so a
-              // keystroke can never cost a request.
+              // it until «Показати майстрів» is tapped, so a keystroke here
+              // can never cost a request.
               child: SearchQueryField(
                 controller: searchController,
                 hintText: l10n.searchFieldHint,
                 minLengthError: l10n.searchQueryMinLengthError,
                 errorGate: errorGate,
                 onSubmitted: onSubmitQuery,
+                onClear: onClearQuery,
                 onChanged: (String value) {
                   errorGate.value = false;
                   ref
