@@ -95,6 +95,7 @@ import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/clients/application/client_views_invalidation.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 import 'package:beautica_mobile/shared/widgets/counted_text_field.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
 
@@ -679,7 +680,7 @@ class _Form extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final String visitContext =
-        '${booking.serviceName} · ${formatFullDate(booking.startAt)}';
+        '${booking.serviceName} · ${formatFullDate(booking.startAt, now: clockNow(context))}';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

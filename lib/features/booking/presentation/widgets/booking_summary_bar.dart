@@ -257,7 +257,8 @@ class _ChosenWindow extends StatelessWidget {
                       Expanded(
                         child: Text(
                           label!,
-                          maxLines: 1,
+                          // Wraps rather than cuts on a narrow bar (778 D1).
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: VelvetText.bookAccentValue14,
                         ),

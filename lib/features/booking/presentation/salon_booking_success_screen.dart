@@ -74,6 +74,7 @@ import 'package:beautica_mobile/features/location/presentation/saved_settlement_
 import '../domain/salon_booking_confirm_args.dart';
 import '../domain/salon_master_schedule.dart';
 import 'widgets/appointment_pager.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 import 'package:beautica_mobile/shared/widgets/success_secondary_button.dart';
 
 import 'widgets/booking_success_scaffold.dart';
@@ -206,7 +207,7 @@ class _SalonBookingSuccessScreenState
         provider: provider,
         providerRole: CalendarProviderRole.salon,
         dateTime:
-            '${formatFullDate(start)}, '
+            '${formatFullDate(start, now: clockNow(context))}, '
             '${formatTimeRange(start, appointment.durationMinutes)}',
         address: salonAddressLine,
         price: priceLabel,
@@ -330,6 +331,7 @@ class _SalonBookingSuccessScreenState
         pageBuilder: (BuildContext context, int i) {
           final SalonBookingAppointment appointment = appointments[i];
           return BookingSummaryCards.fromSchedule(
+            now: clockNow(context),
             key: ValueKey<String>(
               'salon-success-appt-${appointment.schedule.masterId}',
             ),

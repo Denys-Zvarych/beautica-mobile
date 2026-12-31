@@ -163,6 +163,18 @@ class ResultCardLayout extends StatelessWidget {
     return text.isEmpty ? null : text;
   }
 
+  /// D9 (phase 778): a focused field must not bring the keyboard back when the
+  /// profile or the photo closes.
+  void _openProfile() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    onOpenProfile();
+  }
+
+  void _openPhoto(int index) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    onPhotoTap(index);
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
@@ -172,7 +184,7 @@ class ResultCardLayout extends StatelessWidget {
       // The header below carries the role and the action for screen readers,
       // so the photos stay separate buttons.
       excludeFromSemantics: true,
-      onTap: onOpenProfile,
+      onTap: _openProfile,
       child: NeumorphicCard(
         padding: EdgeInsets.zero,
         child: Column(
@@ -205,7 +217,7 @@ class ResultCardLayout extends StatelessWidget {
     child: MergeSemantics(
       child: Semantics(
         button: true,
-        onTap: onOpenProfile,
+        onTap: _openProfile,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
@@ -243,7 +255,7 @@ class ResultCardLayout extends StatelessWidget {
         cacheExtent: photoCacheExtent,
         maxPhotos: maxRowPhotos,
         totalCount: photoCount,
-        onPhotoTap: onPhotoTap,
+        onPhotoTap: _openPhoto,
       ),
     ),
   );

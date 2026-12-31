@@ -24,6 +24,7 @@
 // recompute the rendered string via `formatStubDayLine` (M2).
 
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
+import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/booking_card.dart';
@@ -91,6 +92,11 @@ Future<void> _pumpCard(WidgetTester tester, {BookingStatus? status}) async {
       ),
     ),
     width: 360,
+    // The stub shows the year of another year (778 D1): pin «this year».
+    overrides: <Object>[
+      // future-date-ok: fixed instant judged against the pinned clockProvider only.
+      clockProvider.overrideWithValue(() => DateTime.utc(2026, 6, 15, 12)),
+    ],
   );
   await tester.pump();
 }

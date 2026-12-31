@@ -82,7 +82,7 @@ Future<Set<String>> _cards(WidgetTester tester) async {
         c.salon.salonId,
     ]);
     final ScrollPosition position = tester
-        .widget<ListView>(_list)
+        .widget<ScrollView>(_list)
         .controller!
         .position;
     if (position.pixels >= position.maxScrollExtent) return ids;

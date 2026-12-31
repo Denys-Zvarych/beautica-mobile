@@ -80,6 +80,8 @@ class SortPillButton extends StatelessWidget {
   );
 
   Future<void> _open(BuildContext context) async {
+    // D9 (phase 778): the keyboard must not come back when the sheet closes.
+    FocusManager.instance.primaryFocus?.unfocus();
     final SearchSort? picked = await SortOptionsSheet.show(
       context,
       active: activeSort,

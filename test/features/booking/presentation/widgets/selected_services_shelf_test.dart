@@ -428,6 +428,7 @@ void main() {
     final String chosenWindowMani = formatBookingWindow(
       windowStart,
       windowStart.add(Duration(minutes: _kManicure.durationMinutes)),
+      now: windowStart,
     );
 
     testWidgets(

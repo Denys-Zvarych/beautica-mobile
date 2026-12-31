@@ -3921,6 +3921,7 @@
   "@searchFieldHint": {
     "description": "Placeholder text in the free-text search field on the Пошук screen."
   },
+  "searchResultsFieldHint": "Майстер або послуга",
   "searchQueryMinLengthHint": "Введіть щонайменше 3 символи",
   "@searchQueryMinLengthHint": {
     "description": "The backend's own envelope message for a below-minimum `q`. Copy must match the backend's envelope message exactly — do NOT reword it to match the client-side error line (that is searchQueryMinLengthError). Retained for surfaces that echo the server message verbatim."

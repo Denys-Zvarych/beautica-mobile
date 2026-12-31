@@ -134,7 +134,7 @@ class _DeclineBookingDialogState extends State<DeclineBookingDialog> {
                 const SectionRule(dense: true),
                 LabelledRow(
                   label: l10n.bookingWhenLabel,
-                  value: formatFullDate(b.startAt),
+                  value: formatFullDate(b.startAt, now: clockNow(context)),
                   detail: formatTimeRange(b.startAt, b.durationMinutes),
                   compactText: true,
                 ),

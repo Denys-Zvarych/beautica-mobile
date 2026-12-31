@@ -50,7 +50,34 @@ const _kService = MasterService(
   category: 'NAILS',
 );
 
+// The clock of every case: the fixtures' own year, so no label carries one.
+// future-date-ok: fixed date judged against the pinned clockProvider only.
+final DateTime _kNow = DateTime.utc(2026, 7, 1);
+
 void main() {
+  testWidgets('fromMaster: another year reads with its year (778 D1)', (
+    tester,
+  ) async {
+    await tester.pumpApp(
+      Scaffold(
+        body: SingleChildScrollView(
+          child: BookingSummaryCards.fromMaster(
+            master: _kMaster,
+            service: _kService,
+            // future-date-ok: fixed date judged against the pinned clockProvider only.
+            start: DateTime.utc(2027, 3, 9, 8),
+            now: _kNow,
+            showMasterCard: false,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // i18n-finder-ok: the date label under test
+    expect(find.text('вівторок, 9 березня 2027'), findsOneWidget);
+  });
+
   group('BookingSummaryCards dense mode', () {
     Future<double> pumpDetailsCardHeight(
       WidgetTester tester, {
@@ -61,8 +88,10 @@ void main() {
           body: SingleChildScrollView(
             child: BookingSummaryCards.fromMaster(
               master: _kMaster,
+              now: _kNow,
               service: _kService,
-              start: DateTime(2026, 7, 20, 14),
+              // future-date-ok: fixed instant read only for formatting and the pinned clock.
+              start: DateTime.utc(2026, 7, 20, 11),
               showMasterCard: false,
               dense: dense,
             ),
@@ -122,18 +151,22 @@ void main() {
   // `NeumorphicCard` that never receives `showBorder`, so including it would
   // make `find.byType(NeumorphicCard)` ambiguous.
   group('BookingSummaryCards showBorder pass-through', () {
-    Future<void> pumpCard(WidgetTester tester, {required bool showBorder}) =>
-        tester.pumpApp(
-          Scaffold(
-            body: BookingSummaryCards.fromMaster(
-              master: _kMaster,
-              service: _kService,
-              start: DateTime(2026, 7, 20, 14),
-              showMasterCard: false,
-              showBorder: showBorder,
-            ),
-          ),
-        );
+    Future<void> pumpCard(
+      WidgetTester tester, {
+      required bool showBorder,
+    }) => tester.pumpApp(
+      Scaffold(
+        body: BookingSummaryCards.fromMaster(
+          master: _kMaster,
+          now: _kNow,
+          service: _kService,
+          // future-date-ok: fixed instant read only for formatting and the pinned clock.
+          start: DateTime.utc(2026, 7, 20, 11),
+          showMasterCard: false,
+          showBorder: showBorder,
+        ),
+      ),
+    );
 
     testWidgets('showBorder: false (default, unset) does not reach the details '
         'NeumorphicCard', (tester) async {
@@ -200,7 +233,11 @@ void main() {
     // Computed from the SAME fixture `start` passed to BookingSummaryCards,
     // via the real formatter — not a hardcoded literal — so this stays
     // correct even if `formatFullDate`'s output format changes.
-    final String dateLabel = formatFullDate(DateTime(2026, 7, 20, 14));
+    final String dateLabel = formatFullDate(
+      // future-date-ok: fixed instant read only for formatting and the pinned clock.
+      DateTime.utc(2026, 7, 20, 11),
+      now: _kNow,
+    );
 
     Future<double?> pumpDateValueFontSize(
       WidgetTester tester, {
@@ -210,8 +247,10 @@ void main() {
         Scaffold(
           body: BookingSummaryCards.fromMaster(
             master: _kMaster,
+            now: _kNow,
             service: _kService,
-            start: DateTime(2026, 7, 20, 14),
+            // future-date-ok: fixed instant read only for formatting and the pinned clock.
+            start: DateTime.utc(2026, 7, 20, 11),
             showMasterCard: false,
             compactText: compactText,
           ),
@@ -275,9 +314,15 @@ void main() {
           body: SingleChildScrollView(
             child: BookingSummaryCards(
               showAddress: false,
-              dateLabel: formatFullDate(DateTime(2026, 7, 20, 14)),
+              // future-date-ok: fixed instant read only for formatting and the pinned clock.
+              dateLabel: formatFullDate(
+                // future-date-ok: fixed instant read only for formatting.
+                DateTime.utc(2026, 7, 20, 11),
+                now: _kNow,
+              ),
               timeLabel: formatTimeRange(
-                DateTime(2026, 7, 20, 14),
+                // future-date-ok: fixed instant read only for formatting and the pinned clock.
+                DateTime.utc(2026, 7, 20, 11),
                 _kService.durationMinutes,
               ),
               singleSelection: BookingSelection(

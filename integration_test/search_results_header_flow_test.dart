@@ -29,6 +29,7 @@ final AppLocalizations _l10n = lookupAppLocalizations(const Locale('uk'));
 const Key _queryField = Key('search_query_field');
 const Key _priceChip = Key('results_filter_chip_price');
 const Key _cityField = Key('search_city_value');
+const Key _minPrice = Key('search_price_min_field');
 const Key _maxPrice = Key('search_price_max_field');
 
 /// The category the fake's «бров» suggestion names.
@@ -198,4 +199,80 @@ void main() {
     expect(find.byType(MasterResultCard), findsWidgets);
     expect(find.byType(SalonResultCard), findsWidgets);
   }, timeout: const Timeout(Duration(seconds: 120)));
+
+  // Phase 778 D11: typed digit by digit, «Від» stays; a pair in the wrong order
+  // reaches the search swapped, straight from the focused field.
+  testWidgets(
+    'CLIENT: prices typed digit by digit reach the search in order',
+    (tester) async {
+      final FakeBackend fb = FakeBackend()
+        ..currentRole = UserRole.client
+        ..seedSearchCatalog(
+          masters: <Map<String, dynamic>>[
+            _master('a', _brows, 'city-kyiv', 1200),
+          ],
+          salons: <Map<String, dynamic>>[],
+        );
+      await AppHarness.boot(tester, fb);
+      await AppHarness.loginAs(tester, fb, UserRole.client);
+      await AppHarness.settle(tester);
+      await tester.tap(find.byKey(const Key('client-nav-search-center')));
+      await AppHarness.settle(tester);
+
+      Future<void> digits(Key key, String value) async {
+        await AppHarness.scrollFilterFieldIntoView(tester, key);
+        await tester.tap(find.byKey(key));
+        await tester.pump();
+        // One keystroke per entry, not a wait.
+        final List<String> typed = <String>[
+          for (int i = 1; i <= value.length; i++) value.substring(0, i),
+        ];
+        for (final String so in typed) {
+          await tester.enterText(find.byKey(key), so);
+          await tester.pump();
+        }
+      }
+
+      Future<void> search() async {
+        final int calls = fb.searchMastersCalls;
+        await tester.tap(find.byKey(const Key('search_show_masters_cta')));
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byKey(const Key('results_filter_button')),
+        );
+        await AppHarness.settle(tester);
+        expect(fb.searchMastersCalls, greaterThan(calls));
+      }
+
+      void expectAsked(int min, int max) {
+        final Map<String, dynamic> query = fb.lastSearchMastersQueryMap!;
+        expect(num.parse('${query['minPrice']}'), min);
+        expect(num.parse('${query['maxPrice']}'), max);
+      }
+
+      Future<void> back() async {
+        await tester.tap(find.byKey(const Key('results_filter_button')));
+        await AppHarness.settle(tester);
+      }
+
+      await digits(_minPrice, '1000');
+      await digits(_maxPrice, '1500');
+      expect(_fieldText(tester, _minPrice), '1000');
+      await search();
+      expectAsked(1000, 1500);
+
+      await back();
+      await digits(_maxPrice, '150');
+      expect(_fieldText(tester, _minPrice), '1000');
+      await search();
+      expectAsked(150, 1000);
+
+      await back();
+      await AppHarness.scrollFilterFieldIntoView(tester, _minPrice);
+      expect(_fieldText(tester, _minPrice), '150');
+      await AppHarness.scrollFilterFieldIntoView(tester, _maxPrice);
+      expect(_fieldText(tester, _maxPrice), '1000');
+    },
+    timeout: const Timeout(Duration(seconds: 120)),
+  );
 }

@@ -112,7 +112,7 @@ Future<List<String>> _readToEnd(WidgetTester tester, FakeBackend fb) async {
       }
     }
     final ScrollPosition position = tester
-        .widget<ListView>(_list)
+        .widget<ScrollView>(_list)
         .controller!
         .position;
     final bool more = find
@@ -192,7 +192,7 @@ void main() {
 
     // ── By rating: the new order starts at the top. ──
     await _pickSort(tester, SearchSort.ratingDesc);
-    expect(tester.widget<ListView>(_list).controller!.offset, 0);
+    expect(tester.widget<ScrollView>(_list).controller!.offset, 0);
 
     final List<String> rated = await _readToEnd(tester, fb);
 
@@ -216,4 +216,65 @@ void main() {
       );
     }
   }, timeout: const Timeout(Duration(seconds: 240)));
+
+  // Phase 778 D7 — scrolled down among short cards, then a sort whose first
+  // cards are tall (a photo row): the new list still starts at the top.
+  testWidgets(
+    'CLIENT: a new sort with taller cards starts at the top',
+    (tester) async {
+      // Cheapest first = short cards on top; by rating = tall cards on top.
+      const int count = 12;
+      final FakeBackend fb = FakeBackend()
+        ..currentRole = UserRole.client
+        ..seedSearchCatalog(
+          masters: <Map<String, dynamic>>[
+            for (int i = 0; i < count; i++)
+              <String, dynamic>{
+                ..._master(i),
+                'avgRating': 3 + i / 10,
+                'reviewCount': 3,
+                if (i >= count ~/ 2) ...<String, dynamic>{
+                  'photos': <Map<String, dynamic>>[
+                    <String, dynamic>{
+                      'id': 'ph$i',
+                      'url': 'https://bad.example/$i.jpg',
+                    },
+                  ],
+                  'photoCount': 1,
+                },
+              },
+          ],
+          salons: const <Map<String, dynamic>>[],
+        );
+      await AppHarness.boot(tester, fb);
+      await AppHarness.loginAs(tester, fb, UserRole.client);
+      await AppHarness.settle(tester);
+      await tester.tap(find.byKey(const Key('client-nav-search-center')));
+      await AppHarness.settle(tester);
+      await tester.tap(find.byKey(const Key('search_show_masters_cta')));
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.text(_l10n.searchResultsFound(count)),
+      );
+      await AppHarness.settle(tester);
+      await _pickSort(tester, SearchSort.priceAsc);
+
+      final ScrollController controller = tester
+          .widget<ScrollView>(_list)
+          .controller!;
+      controller.jumpTo(controller.position.maxScrollExtent);
+      await AppHarness.settle(tester);
+      expect(controller.offset, greaterThan(0));
+
+      await _pickSort(tester, SearchSort.ratingDesc);
+
+      expect(controller.offset, 0);
+      expect(
+        find.byKey(const Key('results_count')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(_mounted(tester).first, 'm${count - 1}');
+    },
+    timeout: const Timeout(Duration(seconds: 120)),
+  );
 }

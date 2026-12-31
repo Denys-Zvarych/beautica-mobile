@@ -32,6 +32,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../../helpers/field_focus.dart';
+
 // ---------------------------------------------------------------------------
 // Harness — pumps a single SearchableSelectField<String> and records callbacks.
 // ---------------------------------------------------------------------------
@@ -87,23 +89,26 @@ Future<_Harness> _pumpField(
       supportedLocales: AppLocalizations.supportedLocales,
       locale: const Locale('uk'),
       home: Scaffold(
-        body: Center(
-          child: SearchableSelectField<String>(
-            fieldKey: const Key('field-under-test'),
-            label: 'Категорія',
-            menuTitle: 'Категорія',
-            placeholder: 'Оберіть зі списку',
-            searchHint: 'Пошук…',
-            emptyLabel: 'Нічого не знайдено',
-            errorLabel: 'Не вдалося завантажити',
-            retryLabel: 'Спробувати знову',
-            loadingLabel: 'Завантаження…',
-            selectedLabel: selectedLabel,
-            fieldState: fieldState,
-            options: options,
-            onSelected: (v) => harness.selected = v,
-            onMenuRetry: () => harness.retryCalls++,
-          ),
+        body: Column(
+          children: <Widget>[
+            const TextField(key: Key('other_field')),
+            SearchableSelectField<String>(
+              fieldKey: const Key('field-under-test'),
+              label: 'Категорія',
+              menuTitle: 'Категорія',
+              placeholder: 'Оберіть зі списку',
+              searchHint: 'Пошук…',
+              emptyLabel: 'Нічого не знайдено',
+              errorLabel: 'Не вдалося завантажити',
+              retryLabel: 'Спробувати знову',
+              loadingLabel: 'Завантаження…',
+              selectedLabel: selectedLabel,
+              fieldState: fieldState,
+              options: options,
+              onSelected: (v) => harness.selected = v,
+              onMenuRetry: () => harness.retryCalls++,
+            ),
+          ],
         ),
       ),
     ),
@@ -949,5 +954,21 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.byKey(const Key('select-menu-loading')), findsOneWidget);
     });
+  });
+
+  testWidgets('the keyboard does not come back after the menu (778 D9)', (
+    tester,
+  ) async {
+    const Key field = Key('other_field');
+    await _pumpField(tester);
+    await tester.enterText(find.byKey(field), 'ма');
+    await tester.pump();
+    expect(fieldHasFocus(tester, find.byKey(field)), isTrue);
+
+    await _openMenu(tester);
+    await tester.tap(find.byKey(const Key('select-menu-close')));
+    await tester.pumpAndSettle();
+
+    expect(fieldHasFocus(tester, find.byKey(field)), isFalse);
   });
 }

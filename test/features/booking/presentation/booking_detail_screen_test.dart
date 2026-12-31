@@ -23,6 +23,7 @@
 // Finders are key-first; status copy is asserted through l10n (never a raw
 // literal), matching my_bookings_screen_test.dart.
 
+import 'package:beautica_mobile/core/time/clock_provider.dart';
 import '../../../helpers/back_router.dart';
 import 'dart:async';
 
@@ -207,6 +208,26 @@ void main() {
   // -------------------------------------------------------------------------
   // Async states
   // -------------------------------------------------------------------------
+
+  testWidgets('a booking in another year reads with its year (778 D1)', (
+    tester,
+  ) async {
+    await _pumpDetail(
+      tester,
+      _booking(
+        status: BookingStatus.confirmed,
+        // future-date-ok: fixed date judged against the pinned clockProvider only.
+        start: DateTime.utc(2027, 3, 9, 8),
+      ),
+      extraOverrides: <Object>[
+        // future-date-ok: fixed date judged against the pinned clockProvider only.
+        clockProvider.overrideWithValue(() => DateTime.utc(2026, 6, 15, 12)),
+      ],
+    );
+
+    // i18n-finder-ok: the date label under test
+    expect(find.text('вівторок, 9 березня 2027'), findsOneWidget);
+  });
 
   group('async states', () {
     testWidgets('shows a spinner behind a live back button while loading', (

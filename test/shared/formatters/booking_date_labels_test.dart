@@ -26,7 +26,7 @@
 
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
 import 'package:beautica_mobile/shared/formatters/uk_calendar.dart'
-    show weekdayAbbrev;
+    show weekdayAbbrev, weekdayName;
 import 'package:beautica_mobile/shared/time/time_zones.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -51,7 +51,10 @@ void main() {
       () {
         final DateTime start = DateTime.utc(2024, 1, 15, 12);
         final DateTime end = DateTime.utc(2024, 1, 15, 16, 30);
-        expect(formatBookingWindow(start, end), 'пн, 15 січ · 14:00–18:30');
+        expect(
+          formatBookingWindow(start, end, now: start),
+          'пн, 15 січ · 14:00–18:30',
+        );
       },
     );
   });
@@ -71,7 +74,7 @@ void main() {
   group('formatFullDate', () {
     test('Monday 15 January (EET, UTC+2) → "понеділок, 15 січня"', () {
       final DateTime instant = DateTime.utc(2024, 1, 15, 12);
-      expect(formatFullDate(instant), 'понеділок, 15 січня');
+      expect(formatFullDate(instant, now: instant), 'понеділок, 15 січня');
     });
   });
 
@@ -94,7 +97,7 @@ void main() {
     test('Wednesday 19 June (EEST, UTC+3) → "червня, ср"', () {
       // 10:00Z == 13:00 Kyiv — same calendar day, isolates format shape.
       final DateTime instant = DateTime.utc(2024, 6, 19, 10);
-      expect(formatStubDayLine(instant), 'червня, ср');
+      expect(formatStubDayLine(instant, now: instant), 'червня, ср');
     });
   });
 
@@ -136,14 +139,14 @@ void main() {
         '"19", agreeing with formatStubDayLine\'s "червня, пт"', () {
       final DateTime instant = DateTime.utc(2026, 6, 18, 22, 30);
       expect(formatStubDayNumber(instant), '19');
-      expect(formatStubDayLine(instant), 'червня, пт');
+      expect(formatStubDayLine(instant, now: instant), 'червня, пт');
     });
 
     test('winter/EET: 2026-01-18T22:30Z is 2026-01-19 00:30 Kyiv (Monday) → '
         '"19", agreeing with formatStubDayLine\'s "січня, пн"', () {
       final DateTime instant = DateTime.utc(2026, 1, 18, 22, 30);
       expect(formatStubDayNumber(instant), '19');
-      expect(formatStubDayLine(instant), 'січня, пн');
+      expect(formatStubDayLine(instant, now: instant), 'січня, пн');
     });
   });
 
@@ -182,7 +185,7 @@ void main() {
     test(
       'formatFullDate reads the Kyiv day/weekday/month → "середа, 15 липня"',
       () {
-        expect(formatFullDate(crossing), 'середа, 15 липня');
+        expect(formatFullDate(crossing, now: crossing), 'середа, 15 липня');
       },
     );
 
@@ -199,7 +202,7 @@ void main() {
     test(
       'formatStubDayLine reads the Kyiv day/weekday/month → "липня, ср"',
       () {
-        expect(formatStubDayLine(crossing), 'липня, ср');
+        expect(formatStubDayLine(crossing, now: crossing), 'липня, ср');
       },
     );
 
@@ -219,11 +222,80 @@ void main() {
       final String expectedAbbrev = weekdayAbbrev(trueWeekday);
 
       expect(
-        formatStubDayLine(crossing),
+        formatStubDayLine(crossing, now: crossing),
         endsWith(', $expectedAbbrev'),
         reason:
-            'day number $day and formatStubDayLine "${formatStubDayLine(crossing)}" '
+            'day number $day and formatStubDayLine "${formatStubDayLine(crossing, now: crossing)}" '
             'must name the same weekday',
+      );
+    });
+  });
+
+  // Phase 778 D1 — the year shows when it is not the current Kyiv year.
+  group('the year of another year', () {
+    final DateTime now = DateTime.utc(2026, 6, 15, 12);
+    DateTime at(int y, int m, int d) => DateTime.utc(y, m, d, 12);
+
+    Map<String, String> labels(DateTime day, DateTime now) => <String, String>{
+      'full': formatFullDate(day, now: now),
+      'window': formatBookingWindow(
+        day,
+        day.add(const Duration(minutes: 25)),
+        now: now,
+      ),
+      'stub': formatStubDayLine(day, now: now),
+      'header': formatBookingDayHeader(day, now: now),
+    };
+
+    test('same year (winter, EET): none carries it', () {
+      expect(labels(at(2026, 3, 9), now), <String, String>{
+        'full': 'понеділок, 9 березня',
+        'window': 'пн, 9 бер · 14:00–14:25',
+        'stub': 'березня, пн',
+        'header': 'пн, 9 бер',
+      });
+    });
+
+    test('next year (winter, EET)', () {
+      expect(labels(at(2027, 3, 9), now), <String, String>{
+        'full': 'вівторок, 9 березня 2027',
+        'window': 'вт, 9 бер 2027 · 14:00–14:25',
+        'stub': 'березня\n2027, вт',
+        'header': 'вт, 9 бер 2027',
+      });
+    });
+
+    test('last year (summer, EEST)', () {
+      expect(labels(at(2025, 7, 14), now), <String, String>{
+        'full': 'понеділок, 14 липня 2025',
+        'window': 'пн, 14 лип 2025 · 15:00–15:25',
+        'stub': 'липня\n2025, пн',
+        'header': 'пн, 14 лип 2025',
+      });
+    });
+
+    test(
+      '31 December 22:30 UTC is 1 January in Kyiv: the DAY counts there',
+      () {
+        expect(
+          formatFullDate(
+            DateTime.utc(2026, 12, 31, 22, 30),
+            now: DateTime.utc(2026, 12, 31, 12),
+          ),
+          '${weekdayName(DateTime.friday)}, 1 січня 2027',
+        );
+      },
+    );
+
+    test('31 December 23:30 UTC as «now» is already 2027 in Kyiv', () {
+      final DateTime newYear = DateTime.utc(2026, 12, 31, 23, 30);
+      expect(
+        formatFullDate(at(2027, 3, 9), now: newYear),
+        'вівторок, 9 березня',
+      );
+      expect(
+        formatFullDate(at(2026, 3, 9), now: newYear),
+        'понеділок, 9 березня 2026',
       );
     });
   });

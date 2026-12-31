@@ -67,6 +67,118 @@ class _ProbeController extends TextEditingController {
 }
 
 void main() {
+  group('the whole well takes the tap (phase 778 D14)', () {
+    for (final double? slim in <double?>[null, 42]) {
+      testWidgets('slimHeight $slim: 2 dp inside the top and the bottom edge', (
+        tester,
+      ) async {
+        final TextEditingController controller = TextEditingController();
+        addTearDown(controller.dispose);
+        await tester.pumpApp(
+          Scaffold(
+            body: SearchQueryField(
+              fieldKey: _fieldKey,
+              controller: controller,
+              hintText: _hintText,
+              minLengthError: _minLengthError,
+              onChanged: (_) {},
+              slimHeight: slim,
+            ),
+          ),
+        );
+        bool focused() => tester
+            .widget<EditableText>(find.byType(EditableText))
+            .focusNode
+            .hasFocus;
+        final Rect well = tester.getRect(find.byType(NeumorphicInset));
+        for (final double y in <double>[well.top + 2, well.bottom - 2]) {
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pump();
+          expect(focused(), isFalse);
+
+          await tester.tapAt(Offset(well.center.dx, y));
+          await tester.pump();
+
+          expect(focused(), isTrue, reason: 'y $y in $well');
+        }
+      });
+    }
+
+    testWidgets('a tap on the error line gives no focus', (tester) async {
+      final TextEditingController controller = TextEditingController(text: 'м');
+      addTearDown(controller.dispose);
+      await tester.pumpApp(
+        Scaffold(
+          body: SearchQueryField(
+            fieldKey: _fieldKey,
+            controller: controller,
+            hintText: _hintText,
+            minLengthError: _minLengthError,
+            onChanged: (_) {},
+          ),
+        ),
+      );
+
+      await tester.tap(find.byKey(_hintKey));
+      await tester.pump();
+
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText))
+            .focusNode
+            .hasFocus,
+        isFalse,
+      );
+    });
+  });
+
+  group('errorGate (phase 778 D4)', () {
+    for (final double? slim in <double?>[null, 42]) {
+      testWidgets('slimHeight $slim: false hides the ring and the line, true '
+          'shows them, both gone at 3', (tester) async {
+        final TextEditingController controller = TextEditingController();
+        addTearDown(controller.dispose);
+        final ValueNotifier<bool> gate = ValueNotifier<bool>(false);
+        addTearDown(gate.dispose);
+        await tester.pumpApp(
+          Scaffold(
+            body: SearchQueryField(
+              fieldKey: _fieldKey,
+              controller: controller,
+              hintText: _hintText,
+              minLengthError: _minLengthError,
+              onChanged: (_) {},
+              slimHeight: slim,
+              errorGate: gate,
+            ),
+          ),
+        );
+        bool ring() => tester
+            .widget<NeumorphicInset>(find.byType(NeumorphicInset))
+            .hasError;
+        // The slim field leaves the line to its caller.
+        final Matcher line = slim == null ? findsOneWidget : findsNothing;
+
+        for (final String text in <String>['м', 'ма']) {
+          await tester.enterText(find.byKey(_fieldKey), text);
+          await tester.pump();
+          expect(ring(), isFalse, reason: text);
+          expect(find.byKey(_hintKey), findsNothing, reason: text);
+        }
+
+        gate.value = true;
+        await tester.pump();
+        expect(ring(), isTrue);
+        expect(find.byKey(_hintKey), line);
+
+        await tester.enterText(find.byKey(_fieldKey), 'ман');
+        await tester.pump();
+        expect(ring(), isFalse);
+        expect(find.byKey(_hintKey), findsNothing);
+      });
+    }
+  });
+
   group('onClear / slimHeight (phase 759)', () {
     const Key clearKey = Key('search_query_clear');
 

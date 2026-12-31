@@ -14,9 +14,9 @@
 //      `/search/salons`. (An older comment here claimed the field was "inert
 //      backend-side in v1" — that was never true of the shipped backend and is
 //      corrected.) A term of 1–2 characters is below the backend minimum: it is
-//      never applied, it CLEARS any previously applied query, the field goes
-//      into its red error state, and «Показати майстрів» is disabled until the
-//      term is completed or the box is emptied.
+//      never applied and it CLEARS any previously applied query. Suggestions
+//      show from the first letter; the red error comes only when a search is
+//      tried («Показати майстрів» or the keyboard's search key).
 //      Salon-employed masters are deliberately NOT name-searchable — search
 //      covers independent masters + salons — so the field never promises them.
 //   3. «Місто» — recessed select row → opens the existing locality picker
@@ -39,6 +39,7 @@
 // backend data (city / category names) and numeric prices.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
@@ -67,6 +68,7 @@ import 'search_suggestions_provider.dart';
 import 'state/search_filters_controller.dart';
 import 'widgets/category_rail.dart';
 import 'widgets/locality_tap_row.dart';
+import 'package:beautica_mobile/shared/widgets/edge_fade.dart';
 import 'package:beautica_mobile/shared/widgets/search_query_field.dart';
 import 'widgets/search_suggestion_list.dart';
 import 'widgets/service_chip_drawer.dart';
@@ -83,6 +85,11 @@ class ClientSearchScreen extends ConsumerStatefulWidget {
 
 class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+
+  /// Phase 778 D4 — true from the moment a search is tried with a too short text
+  /// until the text changes. Gates the field's error.
+  final ValueNotifier<bool> _shortTried = ValueNotifier<bool>(false);
 
   @override
   void initState() {
@@ -114,6 +121,8 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _scrollController.dispose();
+    _shortTried.dispose();
     super.dispose();
   }
 
@@ -189,6 +198,7 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
   /// its content matches the now-cleared [SearchFilters.query].
   void _clearFilters() {
     ref.read(searchFiltersControllerProvider.notifier).clearFilters();
+    _shortTried.value = false;
     _searchController.clear();
   }
 
@@ -197,14 +207,36 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
   /// suggestion tap is indistinguishable, results-wise, from typing the label
   /// and pressing «Показати майстрів».
   void _onPickSuggestion(SearchSuggestion suggestion) {
-    FocusScope.of(context).unfocus();
     ref
         .read(searchFiltersControllerProvider.notifier)
         .applySuggestion(suggestion);
     _onShowMasters();
   }
 
+  /// «Показати майстрів». A 1–2 letter text is not searched (the backend would
+  /// not honour it): the message appears under the field instead (D3).
+  void _onTapShowMasters() {
+    if (isBelowSearchMinimum(ref.read(searchQueryDraftControllerProvider))) {
+      _shortTried.value = true;
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          0,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOutCubic,
+        );
+      }
+      return;
+    }
+    _onShowMasters();
+  }
+
+  void _onSubmitQuery(String value) {
+    if (isBelowSearchMinimum(value)) _shortTried.value = true;
+  }
+
   void _onShowMasters() {
+    // D9: the keyboard must not come back with this page.
+    FocusManager.instance.primaryFocus?.unfocus();
     // Fold the second-level service selection (held in the sibling
     // [SearchServiceSelectionController]) into the wire-facing filter set at
     // push time. The base controller never stores the slugs itself — they are
@@ -238,6 +270,7 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
   /// caret (a trailing-space edit trims to the same term and is left alone).
   void _syncQueryField(String draft) {
     if (_searchController.text.trim() == draft) return;
+    _shortTried.value = false;
     _searchController.text = draft;
   }
 
@@ -264,20 +297,22 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
         child: Column(
           children: <Widget>[
             Expanded(
-              child: _SearchFiltersBody(
-                l10n: l10n,
-                searchController: _searchController,
-                onSettlement: _onSettlement,
-                onClearSettlement: _clearSettlement,
-                onPickDistrict: _pickDistrict,
-                onClearDistrict: _clearDistrict,
-                onPickSuggestion: _onPickSuggestion,
+              child: _SoftEdges(
+                child: _SearchFiltersBody(
+                  l10n: l10n,
+                  scrollController: _scrollController,
+                  errorGate: _shortTried,
+                  onSubmitQuery: _onSubmitQuery,
+                  searchController: _searchController,
+                  onSettlement: _onSettlement,
+                  onClearSettlement: _clearSettlement,
+                  onPickDistrict: _pickDistrict,
+                  onClearDistrict: _clearDistrict,
+                  onPickSuggestion: _onPickSuggestion,
+                ),
               ),
             ),
-            // Sticky CTA pinned below the scrollable body. It self-watches only
-            // the locality-id slice (see [_ShowMastersCta]) so an oblast/city
-            // change rebuilds the button alone — never the body's staggered
-            // reveal + ListView above it.
+            // Sticky CTA pinned below the scrollable body.
             SafeArea(
               top: false,
               child: Padding(
@@ -299,9 +334,11 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
                       label: l10n.searchClearFilters,
                       onClear: _clearFilters,
                     ),
-                    _ShowMastersCta(
+                    NeumorphicButton(
+                      key: const Key('search_show_masters_cta'),
                       label: l10n.searchCtaShowMasters,
-                      onShowMasters: _onShowMasters,
+                      icon: Icons.search_rounded,
+                      onPressed: _onTapShowMasters,
                     ),
                   ],
                 ),
@@ -315,48 +352,79 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
 }
 
 // ---------------------------------------------------------------------------
-// Sticky «Показати майстрів» CTA.
-//
-// Self-watches ONLY the query draft, so a keystroke rebuilds just this button —
-// never the body's staggered reveal + ListView. A price drag / category tap
-// touches it and so never rebuilds the CTA either.
-//
-// Phase 346 — the «region chosen without a city» gate is GONE with the region
-// step. It existed because an oblast alone was not a searchable scope: the
-// cascade let a user commit a region and stop there, which sent no location
-// filter at all and silently returned providers from every city (the «phantom
-// filter» bug). A flat settlement autocomplete cannot reach that state — there
-// is no half-chosen locality to be in. An unset settlement is, and always was,
-// a legitimate nationwide search.
+// Soft top / bottom edges (phase 778 D5).
 // ---------------------------------------------------------------------------
 
-class _ShowMastersCta extends ConsumerWidget {
-  const _ShowMastersCta({required this.label, required this.onShowMasters});
+/// An [EdgeFade] on each end of the page's list, visible only while there is
+/// more in that direction. Driven by a notifier: scrolling rebuilds the two
+/// fades, never the page.
+class _SoftEdges extends StatefulWidget {
+  const _SoftEdges({required this.child});
 
-  final String label;
-  final VoidCallback onShowMasters;
+  final Widget child;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // "Finish the word" guard: a 1–2 character term is below what the backend
-    // honours, so it is never promoted onto SearchFilters.query. Letting the CTA
-    // fire anyway pushed a search for whatever was applied BEFORE — the user
-    // reached results for a term they had already edited away. Watching the
-    // draft (not the applied query) is the whole point: the below-minimum term
-    // exists nowhere else. An EMPTY box is not blocked — a filters-only search
-    // is legitimate.
-    final bool queryTooShort = ref.watch(
-      searchQueryDraftControllerProvider.select(isBelowSearchMinimum),
-    );
+  State<_SoftEdges> createState() => _SoftEdgesState();
+}
 
-    return NeumorphicButton(
-      key: const Key('search_show_masters_cta'),
-      label: label,
-      icon: Icons.search_rounded,
-      // Disabled while the search box holds a below-minimum term — the
-      // NeumorphicButton renders its built-in disabled chrome when onPressed
-      // is null.
-      onPressed: queryTooShort ? null : onShowMasters,
+class _SoftEdgesState extends State<_SoftEdges> {
+  final ValueNotifier<({bool top, bool bottom})> _more =
+      ValueNotifier<({bool top, bool bottom})>((top: false, bottom: false));
+
+  @override
+  void dispose() {
+    _more.dispose();
+    super.dispose();
+  }
+
+  /// Depth 0 only: the category and service rows scroll too.
+  bool _sync(ScrollMetrics metrics, int depth) {
+    if (depth != 0) return false;
+    final ({bool top, bool bottom}) next = (
+      top: metrics.extentBefore > 1,
+      bottom: metrics.extentAfter > 1,
+    );
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      // Reported from layout: the fades cannot rebuild in this frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _more.value = next;
+      });
+    } else {
+      _more.value = next;
+    }
+    return false;
+  }
+
+  Widget _edge(Alignment alignment) =>
+      ValueListenableBuilder<({bool top, bool bottom})>(
+        valueListenable: _more,
+        builder: (BuildContext context, ({bool top, bool bottom}) more, _) =>
+            EdgeFade(
+              alignment: alignment,
+              visible: alignment == Alignment.topCenter
+                  ? more.top
+                  : more.bottom,
+            ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    // Metrics changes (keyboard, new suggestions) come without a scroll.
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (ScrollMetricsNotification n) =>
+          _sync(n.metrics, n.depth),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (ScrollNotification n) => _sync(n.metrics, n.depth),
+        child: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            widget.child,
+            _edge(Alignment.topCenter),
+            _edge(Alignment.bottomCenter),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -440,6 +508,9 @@ class _ClearFiltersButton extends ConsumerWidget {
 class _SearchFiltersBody extends ConsumerWidget {
   const _SearchFiltersBody({
     required this.l10n,
+    required this.scrollController,
+    required this.errorGate,
+    required this.onSubmitQuery,
     required this.searchController,
     required this.onSettlement,
     required this.onClearSettlement,
@@ -449,6 +520,9 @@ class _SearchFiltersBody extends ConsumerWidget {
   });
 
   final AppLocalizations l10n;
+  final ScrollController scrollController;
+  final ValueNotifier<bool> errorGate;
+  final ValueChanged<String> onSubmitQuery;
   final TextEditingController searchController;
   final void Function(String settlementId, String label) onSettlement;
   final VoidCallback onClearSettlement;
@@ -469,6 +543,7 @@ class _SearchFiltersBody extends ConsumerWidget {
     return SearchStaggeredReveal(
       builder: (BuildContext context, SearchRevealFn reveal) {
         return ListView(
+          controller: scrollController,
           padding: const EdgeInsets.fromLTRB(
             VelvetSpacing.lg,
             VelvetSpacing.sm,
@@ -489,9 +564,14 @@ class _SearchFiltersBody extends ConsumerWidget {
                 controller: searchController,
                 hintText: l10n.searchFieldHint,
                 minLengthError: l10n.searchQueryMinLengthError,
-                onChanged: (String value) => ref
-                    .read(searchFiltersControllerProvider.notifier)
-                    .setQuery(value),
+                errorGate: errorGate,
+                onSubmitted: onSubmitQuery,
+                onChanged: (String value) {
+                  errorGate.value = false;
+                  ref
+                      .read(searchFiltersControllerProvider.notifier)
+                      .setQuery(value);
+                },
               ),
             ),
             // ── Suggestion list — inline, directly below the search field ──
@@ -1066,10 +1146,10 @@ class _RatingSection extends ConsumerWidget {
 // + paired MIN/MAX numeric input fields.
 //
 // The RangeSlider, the readout, and the two text fields are bidirectionally
-// synced through [SearchFiltersController]: a drag writes both bounds atomically
-// via `setPriceRange`, a field edit writes its bound via `setMinPrice` /
-// `setMaxPrice`, and the controller is the single source of truth that flows
-// back into the slider thumbs and (guarded against cursor jumps) the field text.
+// synced through [SearchFiltersController]: a drag and a field edit both write
+// the two bounds via `setPriceRange`, and the controller is the single source of
+// truth that flows back into the slider thumbs and, when the fields mean
+// something else or are left (phase 778 D11), into the field text.
 //
 // Semantics carried over from the controller:
 //   • minPrice == null  → no lower bound (left thumb at 0,    empty MIN field)
@@ -1099,9 +1179,8 @@ class _PriceSectionState extends ConsumerState<_PriceSection> {
   final TextEditingController _minController = TextEditingController();
   final TextEditingController _maxController = TextEditingController();
 
-  // Guards the controller→field write so we never stomp the user's caret while
-  // they are actively editing a field (and never recurse field→controller→field).
-  bool _syncingFromState = false;
+  /// Whether one of the two price fields has the focus.
+  bool _editing = false;
 
   @override
   void initState() {
@@ -1124,33 +1203,41 @@ class _PriceSectionState extends ConsumerState<_PriceSection> {
   static String _format(double? value) =>
       value == null ? '' : value.round().toString();
 
-  /// Reflects the authoritative controller bounds back into the field text,
-  /// but ONLY when the value actually differs from what the field already shows
-  /// (so typing "30" never gets rewritten to "30" mid-keystroke, and the caret
-  /// is preserved). Wrapped in [_syncingFromState] so the resulting programmatic
-  /// edit does not loop back through the onChanged handlers.
+  static double? _parse(String raw) =>
+      raw.isEmpty ? null : double.tryParse(raw);
+
+  /// Writes the state's bounds into the fields. While a field is being edited
+  /// only when the two texts mean something else than the state (slider, chip,
+  /// «Скинути фільтри»): a swapped pair is not rewritten under the caret.
   void _syncFieldsFromState(double? minPrice, double? maxPrice) {
-    final String minText = _format(minPrice);
-    final String maxText = _format(maxPrice);
-    if (_minController.text == minText && _maxController.text == maxText) {
+    if (_editing &&
+        normalizedPriceRange(
+              _parse(_minController.text),
+              _parse(_maxController.text),
+            ) ==
+            (min: minPrice, max: maxPrice)) {
       return;
     }
-    _syncingFromState = true;
+    final String minText = _format(minPrice);
+    final String maxText = _format(maxPrice);
     if (_minController.text != minText) _minController.text = minText;
     if (_maxController.text != maxText) _maxController.text = maxText;
-    _syncingFromState = false;
   }
 
-  void _onMinChanged(String raw) {
-    if (_syncingFromState) return;
-    final double? parsed = raw.isEmpty ? null : double.tryParse(raw);
-    ref.read(searchFiltersControllerProvider.notifier).setMinPrice(parsed);
-  }
+  /// One handler for both fields: typing in one never changes the other.
+  void _onFieldChanged(String _) => ref
+      .read(searchFiltersControllerProvider.notifier)
+      .setPriceRange(
+        min: _parse(_minController.text),
+        max: _parse(_maxController.text),
+      );
 
-  void _onMaxChanged(String raw) {
-    if (_syncingFromState) return;
-    final double? parsed = raw.isEmpty ? null : double.tryParse(raw);
-    ref.read(searchFiltersControllerProvider.notifier).setMaxPrice(parsed);
+  /// Leaving both fields shows them in the order the search uses.
+  void _onFieldsFocusChange(bool hasFocus) {
+    _editing = hasFocus;
+    if (hasFocus || !mounted) return;
+    final SearchFilters filters = ref.read(searchFiltersControllerProvider);
+    _syncFieldsFromState(filters.minPrice, filters.maxPrice);
   }
 
   void _onRangeChanged(RangeValues values) {
@@ -1242,33 +1329,38 @@ class _PriceSectionState extends ConsumerState<_PriceSection> {
         ),
         const SizedBox(height: VelvetSpacing.md),
         // Paired MIN / MAX numeric wells — two labelled fields split evenly.
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Expanded(
-              child: _PriceField(
-                fieldKey: const Key('search_price_min_field'),
-                label: l10n.searchPriceMinFieldLabel,
-                hintText: l10n.searchPriceMinFieldHint,
-                suffix: l10n.searchPriceCurrencySuffix,
-                controller: _minController,
-                formatters: _priceFormatters,
-                onChanged: _onMinChanged,
+        Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onFocusChange: _onFieldsFocusChange,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                child: _PriceField(
+                  fieldKey: const Key('search_price_min_field'),
+                  label: l10n.searchPriceMinFieldLabel,
+                  hintText: l10n.searchPriceMinFieldHint,
+                  suffix: l10n.searchPriceCurrencySuffix,
+                  controller: _minController,
+                  formatters: _priceFormatters,
+                  onChanged: _onFieldChanged,
+                ),
               ),
-            ),
-            const SizedBox(width: VelvetSpacing.md),
-            Expanded(
-              child: _PriceField(
-                fieldKey: const Key('search_price_max_field'),
-                label: l10n.searchPriceMaxFieldLabel,
-                hintText: l10n.searchPriceMaxFieldHint,
-                suffix: l10n.searchPriceCurrencySuffix,
-                controller: _maxController,
-                formatters: _priceFormatters,
-                onChanged: _onMaxChanged,
+              const SizedBox(width: VelvetSpacing.md),
+              Expanded(
+                child: _PriceField(
+                  fieldKey: const Key('search_price_max_field'),
+                  label: l10n.searchPriceMaxFieldLabel,
+                  hintText: l10n.searchPriceMaxFieldHint,
+                  suffix: l10n.searchPriceCurrencySuffix,
+                  controller: _maxController,
+                  formatters: _priceFormatters,
+                  onChanged: _onFieldChanged,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ],
     );

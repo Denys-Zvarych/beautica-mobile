@@ -47,6 +47,21 @@ const double kSearchPriceCeiling = 20000;
 /// The price slider's discrete step count (0 → 20000 in 500-₴ increments).
 const int kSearchPriceDivisions = 40;
 
+/// What a pair of price limits means: a pair in the wrong order is swapped
+/// (phase 778 D11: 1000 and 150 are «150 to 1000»), then `min <= 0` and
+/// `max >= kSearchPriceCeiling` mean no limit.
+({double? min, double? max}) normalizedPriceRange(double? min, double? max) {
+  final bool inverted = min != null && max != null && min > max;
+  final double? low = inverted ? max : min;
+  final double? high = inverted ? min : max;
+  return (
+    min: low == null || low <= 0 ? null : low.clamp(0.0, kSearchPriceCeiling),
+    max: high == null || high >= kSearchPriceCeiling
+        ? null
+        : high.clamp(0.0, kSearchPriceCeiling),
+  );
+}
+
 /// Human-readable display labels for the current [SearchFilters] selection.
 ///
 /// Kept OUT of [SearchFilters] (the wire model holds ids/slugs only). Both
@@ -675,6 +690,16 @@ class SearchFiltersController extends _$SearchFiltersController {
       .read(searchQueryDraftControllerProvider.notifier)
       .setDraft(_normalizeQuery(raw));
 
+  /// Puts [searched] back into the draft when the results page is left with a
+  /// text too short to search (phase 778 D10). Only while the draft is still
+  /// [typed]: a sign-out in the same step has emptied it, and nothing of the
+  /// old account may come back.
+  void revertQueryDraft({required String typed, required String searched}) {
+    if (!ref.mounted) return;
+    if (ref.read(searchQueryDraftControllerProvider) != typed) return;
+    editQueryDraft(searched);
+  }
+
   /// Applies an unsubmitted draft when the results page is left, so the filters
   /// screen never shows one term and searches another.
   void commitQueryDraft() {
@@ -834,27 +859,11 @@ class SearchFiltersController extends _$SearchFiltersController {
     state = state.copyWith(minPrice: nextMin, maxPrice: nextMax);
   }
 
-  /// Sets both price bounds atomically from a single range-slider drag.
-  ///
-  /// Applies the same clear/clamp semantics as [setMinPrice] / [setMaxPrice]
-  /// (min `<= 0` → cleared, max `>= kSearchPriceCeiling` → cleared) and enforces
-  /// `min <= max` in one pass so a drag can never momentarily emit an inverted
-  /// pair. When both resolve to finite values with `min > max`, they are
-  /// coalesced to the lower of the two.
+  /// Sets both price bounds atomically (a slider drag, or the two price
+  /// fields), by the rules of [normalizedPriceRange].
   void setPriceRange({double? min, double? max}) {
-    double? nextMin = (min == null || min <= 0)
-        ? null
-        : min.clamp(0.0, kSearchPriceCeiling);
-    double? nextMax = (max == null || max >= kSearchPriceCeiling)
-        ? null
-        : max.clamp(0.0, kSearchPriceCeiling);
-
-    if (nextMin != null && nextMax != null && nextMin > nextMax) {
-      // Inverted finite pair — collapse to the lower value.
-      nextMin = nextMax;
-    }
-
-    state = state.copyWith(minPrice: nextMin, maxPrice: nextMax);
+    final ({double? min, double? max}) range = normalizedPriceRange(min, max);
+    state = state.copyWith(minPrice: range.min, maxPrice: range.max);
   }
 
   /// Sets the rating floor (one of [kSearchRatingFloors]); null = any rating.

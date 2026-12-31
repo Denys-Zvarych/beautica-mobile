@@ -19,40 +19,23 @@
 // integration flow can carry the applied query, the keepAlive draft, the two
 // screens and the HTTP boundary in one piece of state.
 //
-// This file drives that journey against a real Dio boundary, and pins all six
-// locked decisions:
-//   1. 1–2 characters is an ERROR state, not a hint       → the red inset ring
-//      + the error line under the field.
-//   2. an EMPTY box is valid, no error                    → test 2's escape
-//      hatch re-enables the CTA.
+// This file drives that journey against a real Dio boundary, and pins:
+//   1. 1–2 characters is no error WHILE TYPING (phase 778 D3); the red ring and
+//      the line come when «Показати майстрів» is tapped, and it opens nothing.
+//   2. an EMPTY box is valid, no error.
 //   3. shrinking below 3 clears the APPLIED query         → asserted directly
 //      off the live keepAlive controller, and observably: the completed term
 //      reaches the wire as ITSELF, never as the pre-shrink term.
-//   4. the CTA is BLOCKED below 3                         → `onPressed == null`,
-//      and tapping it neither navigates nor fires a request.
+//   4. tapping below 3 neither navigates nor fires a request.
 //   5. both escape hatches work                           → test 1 completes
 //      the word, test 2 empties the box.
-//   6. the typed 1–2 characters SURVIVE and are never overwritten → the draft
-//      and the box both still read «ма» after the shrink, not «манікюр».
-//
-// WHAT FAILS WITHOUT THE FIX
-// --------------------------
-// Under the pre-fix code the shrink leaves `query == 'манікюр'` applied, the CTA
-// stays live, and tapping it pushes the results screen and fires a fresh
-// `/search/masters?q=манікюр`. Four assertions in test 1 fail on that:
-// `appliedQuery` is not null, `cta.onPressed` is not null, `searchMastersCalls`
-// increases, and the router leaves the Пошук screen. The pre-fix code also had
-// no red ring to find (`hasError` was never passed), so the tone assertion fails
-// too.
+//   6. the typed 1–2 characters SURVIVE and are never overwritten.
 //
 // LOCALITY IS SEEDED, NOT PICKED
 // ------------------------------
 // The saved profile locality (Київська → Київ) is seeded on the FakeBackend so
-// the Пошук screen's own prefill resolves the cascade. That keeps the CTA out of
-// its OTHER disabled state (region chosen without a city) without driving the
-// picker sheets, so a disabled CTA in this file can only mean the query gate —
-// which is the thing being measured. `expectCtaEnabled` guards that
-// interpretation explicitly at the start of each journey.
+// the Пошук screen's own prefill resolves the cascade without driving the picker
+// sheets.
 //
 // PUMPING POLICY (measured — do not "simplify" back to pumpAndSettle)
 // -------------------------------------------------------------------
@@ -186,16 +169,6 @@ void main() {
     expect(find.byKey(_minLengthError), findsNothing);
   }
 
-  void expectCtaBlocked(WidgetTester tester) {
-    expect(
-      ctaOf(tester).onPressed,
-      isNull,
-      reason:
-          'results must be UNREACHABLE with a sub-minimum term — this gate is '
-          'what guarantees the results screen never sees one',
-    );
-  }
-
   void expectCtaEnabled(WidgetTester tester, String because) {
     expect(ctaOf(tester).onPressed, isNotNull, reason: because);
   }
@@ -258,17 +231,13 @@ void main() {
   }
 
   testWidgets(
-    'SHRINKING an applied term below the minimum errors, blocks the CTA, keeps '
-    'the typed characters, and makes the stale results unreachable',
+    'SHRINKING an applied term below the minimum: the button explains and opens '
+    'nothing, the typed characters stay, the stale results are unreachable',
     (tester) async {
       final (:FakeBackend fb, :GoRouter router) = await openSearch(tester);
 
       // ── 1. Apply a real term and see its results ──────────────────────────
-      expectCtaEnabled(
-        tester,
-        'the seeded locality satisfies the require-a-city gate, so a disabled '
-        'CTA later in this test can only be the query gate',
-      );
+      expectCtaEnabled(tester, 'nothing typed yet');
       await type(tester, _appliedTerm);
       expectNoErrorShown(tester);
       expect(appliedQuery(tester), _appliedTerm);
@@ -314,11 +283,9 @@ void main() {
 
       await type(tester, _shrunkTerm);
 
-      // Decision 1 — this is an ERROR, not a hint.
-      expectErrorShown(tester);
-
-      // Decision 4 — results are unreachable with a sub-minimum term.
-      expectCtaBlocked(tester);
+      // Phase 778 D3 — nothing is red while typing, and the button stays live.
+      expectNoErrorShown(tester);
+      expectCtaEnabled(tester, 'the button explains instead of being dimmed');
 
       // Decision 3 — the applied query is CLEARED, so nothing stale survives to
       // be re-searched. This is the assertion the bare `return` failed.
@@ -346,13 +313,15 @@ void main() {
             'over the two characters the user just typed',
       );
 
-      // ── 3. The blocked CTA is genuinely inert ─────────────────────────────
+      // ── 3. The button shows the message and opens nothing ─────────────────
       await tapCta(tester);
+      // Decision 1 — an ERROR, not a hint.
+      expectErrorShown(tester);
 
       expect(
         find.byType(SearchResultsScreen),
         findsNothing,
-        reason: 'a blocked CTA must not navigate',
+        reason: 'a too short term must not navigate',
       );
       AppHarness.expectLocation(router, RouteNames.clientSearch);
       expect(
@@ -403,8 +372,8 @@ void main() {
   );
 
   testWidgets(
-    'EMPTYING the box is the other escape hatch: no error, CTA live, and the '
-    'search runs with no term at all',
+    'EMPTYING the box is the other escape hatch: no error, and the search runs '
+    'with no term at all',
     (tester) async {
       final (:FakeBackend fb, :GoRouter router) = await openSearch(tester);
 
@@ -415,13 +384,16 @@ void main() {
 
       await backToFilters(tester, router);
       await type(tester, _shrunkTerm);
+      expectNoErrorShown(tester);
+      final int callsBeforeTry = fb.searchMastersCalls;
+      await tapCta(tester);
       expectErrorShown(tester);
-      expectCtaBlocked(tester);
+      expect(find.byType(SearchResultsScreen), findsNothing);
+      expect(fb.searchMastersCalls, callsBeforeTry);
 
       // Decision 2 + 5 — an empty box is a legitimate filters-only search, so
-      // clearing must lift both the error and the block. If `cleared` were
-      // collapsed into `belowMinimum` this would leave a red ring under an
-      // empty field and a permanently dead CTA.
+      // clearing must lift the error. If `cleared` were collapsed into
+      // `belowMinimum` this would leave a red ring under an empty field.
       await type(tester, '');
 
       expectNoErrorShown(tester);
@@ -461,6 +433,71 @@ void main() {
             'no applied term means an empty results field — a term there would '
             'be the stale affordance the original defect left behind',
       );
+    },
+    timeout: const Timeout(Duration(seconds: 180)),
+  );
+
+  // Phase 778 D10.
+  testWidgets(
+    'shortened on the results page and given up: the searched text is back, '
+    'with no new request',
+    (tester) async {
+      final (:FakeBackend fb, :GoRouter router) = await openSearch(tester);
+
+      await type(tester, _appliedTerm);
+      await tapCta(tester);
+      expect(find.byKey(_resultsScreen), findsOneWidget);
+      final int calls = fb.searchMastersCalls;
+
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(_resultsScreen),
+          matching: find.byKey(_queryField),
+        ),
+        _shrunkTerm,
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await settleResults(tester);
+      expect(find.byKey(_minLengthError), findsOneWidget);
+
+      // The arrow closes the message first.
+      await tester.tap(find.byKey(_resultsBack));
+      await settleResults(tester);
+
+      expect(find.byKey(_resultsScreen), findsOneWidget);
+      expect(find.byKey(_minLengthError), findsNothing);
+      expect(resultsBoxText(tester), _appliedTerm);
+      expect(draft(tester), _appliedTerm);
+      expect(appliedQuery(tester), _appliedTerm);
+      expect(fb.searchMastersCalls, calls);
+
+      // The same with the shell's edge swipe.
+      await tester.enterText(
+        find.descendant(
+          of: find.byKey(_resultsScreen),
+          matching: find.byKey(_queryField),
+        ),
+        _shrunkTerm,
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await settleResults(tester);
+      expect(find.byKey(_minLengthError), findsOneWidget);
+      final Rect strip = tester.getRect(
+        find.byKey(const Key('edge-swipe-back')),
+      );
+      await tester.dragFrom(
+        Offset(strip.left + 4, strip.center.dy),
+        const Offset(200, 0),
+      );
+      await settleResults(tester);
+
+      expect(find.byKey(_resultsScreen), findsOneWidget);
+      expect(find.byKey(_minLengthError), findsNothing);
+      expect(resultsBoxText(tester), _appliedTerm);
+      expect(fb.searchMastersCalls, calls);
+
+      await backToFilters(tester, router);
+      expect(boxText(tester), _appliedTerm);
     },
     timeout: const Timeout(Duration(seconds: 180)),
   );

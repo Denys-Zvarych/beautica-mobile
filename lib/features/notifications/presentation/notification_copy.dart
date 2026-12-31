@@ -219,7 +219,7 @@ abstract final class NotificationCopy {
     final String service = extra > 0
         ? l10n.notificationServiceWithExtra(serviceName, extra)
         : serviceName;
-    final String when = startsAtLabel(startsAt);
+    final String when = startsAtLabel(startsAt, today: today);
     final bool rescheduled =
         item.type == AppNotificationType.bookingRescheduled;
     if (isClient) {
@@ -295,7 +295,7 @@ abstract final class NotificationCopy {
     final String day = switch (offset) {
       0 => l10n.notificationReminderDayToday,
       1 => l10n.notificationReminderDayTomorrow,
-      _ => _dateLabel(visitDay),
+      _ => _dateLabel(visitDay, today),
     };
     return l10n.notificationBodyBookingReminder(day, formatSlotTime(startsAt));
   }
@@ -552,15 +552,21 @@ abstract final class NotificationCopy {
   }
 
   /// «пт, 3 жовтня, 14:30», in Europe/Kyiv.
-  static String startsAtLabel(DateTime startsAt) {
+  static String startsAtLabel(DateTime startsAt, {DateTime? today}) {
     final DateTime local = toBeauticaTime(startsAt);
     return '${weekdayAbbrev(local.weekday)}, ${local.day} '
-        '${monthGenitive(local.month)}, ${formatSlotTime(startsAt)}';
+        '${monthGenitive(local.month)}${_year(local, today)}, '
+        '${formatSlotTime(startsAt)}';
   }
 
   /// «пт, 3 жовтня» for a Kyiv calendar day token.
-  static String _dateLabel(DateTime day) =>
-      '${weekdayAbbrev(day.weekday)}, ${day.day} ${monthGenitive(day.month)}';
+  static String _dateLabel(DateTime day, DateTime? today) =>
+      '${weekdayAbbrev(day.weekday)}, ${day.day} ${monthGenitive(day.month)}'
+      '${_year(day, today)}';
+
+  /// [today] is a `kyivToday` date token: only its year is read.
+  static String _year(DateTime local, DateTime? today) =>
+      today == null ? '' : yearSuffixFor(local, today.year);
 
   /// The row timestamp, `HH:mm` in Europe/Kyiv.
   static String time(DateTime createdAt) => formatSlotTime(createdAt);

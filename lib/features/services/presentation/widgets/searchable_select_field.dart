@@ -348,6 +348,9 @@ class _SearchableSelectFieldState<T> extends State<SearchableSelectField<T>> {
   Future<void> _openMenu(BuildContext context) async {
     final ValueChanged<T> onSelected = widget.onSelected;
     _open.value = widget;
+    // Phase 778 D9: a field focused before the menu must not get the keyboard
+    // back when it closes.
+    FocusManager.instance.primaryFocus?.unfocus();
     final T? picked = await showModalBottomSheetOnce<T>(
       context: context,
       isScrollControlled: true,

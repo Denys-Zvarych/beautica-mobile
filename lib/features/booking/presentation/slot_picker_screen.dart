@@ -950,6 +950,7 @@ class SlotTimeScreen extends ConsumerWidget {
         : formatBookingWindow(
             selectedSlot.startAt,
             selectedSlot.startAt.add(Duration(minutes: totalMinutes)),
+            now: ref.read(clockProvider)(),
           );
 
     return Scaffold(

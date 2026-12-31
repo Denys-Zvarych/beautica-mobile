@@ -537,6 +537,57 @@ void main() {
       expect(find.byKey(const Key('next_appointment_empty')), findsOneWidget);
     });
 
+    testWidgets('«Знайти майстра» selects the search tab (778 D13)', (
+      tester,
+    ) async {
+      final GoRouter router = GoRouter(
+        initialLocation: '/home',
+        routes: <RouteBase>[
+          StatefulShellRoute.indexedStack(
+            builder: (context, state, shell) => Scaffold(
+              body: shell,
+              bottomNavigationBar: Text('tab-${shell.currentIndex}'),
+            ),
+            branches: <StatefulShellBranch>[
+              StatefulShellBranch(
+                routes: <RouteBase>[
+                  GoRoute(
+                    path: '/home',
+                    builder: (context, state) =>
+                        const Scaffold(body: NextAppointmentEmptyState()),
+                  ),
+                ],
+              ),
+              StatefulShellBranch(
+                routes: <RouteBase>[
+                  GoRoute(
+                    path: RouteNames.clientSearch,
+                    builder: (context, state) =>
+                        const Scaffold(key: Key('search_stub')),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpRoutedApp(router);
+      await tester.pumpAndSettle();
+
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('next_appointment_empty_card')),
+          matching: find.byType(HubFilledButton),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // i18n-finder-ok: the stub shell's own marker.
+      expect(find.text('tab-1'), findsOneWidget);
+      expect(find.byKey(const Key('search_stub')), findsOneWidget);
+    });
+
     testWidgets(
       'loading state renders the section skeleton — never the BookingCard '
       'and never the empty state',

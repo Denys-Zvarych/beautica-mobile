@@ -10,7 +10,7 @@
 //
 //   1. min <= max enforcement (the controller can never emit a 400-able inverted
 //      pair): raising MIN above MAX pushes/clears MAX; lowering MAX below MIN
-//      pulls MIN down; setPriceRange collapses an inverted finite pair.
+//      pulls MIN down; setPriceRange swaps an inverted pair.
 //   2. clamp-to-ceiling / clear-edges: max >= ceiling → cleared (no upper
 //      bound); min <= 0 → cleared (no lower bound); out-of-range inputs clamped.
 //
@@ -279,24 +279,25 @@ void main() {
   });
 
   group('SearchFiltersController — min <= max invariant (setPriceRange)', () {
-    test(
-      'an inverted finite pair (min > max) collapses to the lower value',
-      () {
-        final c = _make();
+    // Phase 778 D11: a pair in the wrong order is meant the other way round.
+    test('an inverted finite pair is swapped', () {
+      final c = _make();
 
-        // A single drag emitting an inverted pair (e.g. the thumbs crossed):
-        // both finite, min > max → coalesced to the lower of the two.
-        _filters(c).setPriceRange(min: 900, max: 300);
+      _filters(c).setPriceRange(min: 1000, max: 150);
 
-        expect(_state(c).minPrice, 300);
-        expect(
-          _state(c).maxPrice,
-          300,
-          reason:
-              'an inverted finite pair collapses to the lower value (min<=max)',
-        );
-      },
-    );
+      expect(_state(c).minPrice, 150);
+      expect(_state(c).maxPrice, 1000);
+    });
+
+    test('swapped before the limits: 25 000 / 1500 is from 1500 without an '
+        'upper limit', () {
+      final c = _make();
+
+      _filters(c).setPriceRange(min: 25000, max: 1500);
+
+      expect(_state(c).minPrice, 1500);
+      expect(_state(c).maxPrice, isNull);
+    });
 
     test('a valid ordered pair is preserved as-is', () {
       final c = _make();

@@ -103,6 +103,7 @@ import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
 import 'package:beautica_mobile/shared/formatters/duration_minutes.dart';
 import 'package:beautica_mobile/shared/formatters/service_price_display.dart';
 import 'package:beautica_mobile/shared/formatters/street_city_line.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_banner.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
@@ -1029,7 +1030,7 @@ class _ConfirmBody extends StatelessWidget {
             showAddress: !hideMasterIdentity,
             addressLine: addressLine,
             addressDetail: addressDetail,
-            dateLabel: formatFullDate(startAt),
+            dateLabel: formatFullDate(startAt, now: clockNow(context)),
             timeLabel: formatTimeRange(startAt, totalDurationMinutes),
             selections: selections,
           ),

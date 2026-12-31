@@ -19,6 +19,7 @@
 // and `appointmentRepositoryProvider` (create path) / `bookingRepositoryProvider`
 // (reschedule path) with hand-written fakes — no mocktail.
 
+import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_banner.dart';
 import 'package:beautica_mobile/features/booking/domain/pending_actions_scope.dart';
 import 'dart:async';
@@ -186,11 +187,12 @@ BookingConfirmArgs _confirmArgs({
   List<MasterService> services = const <MasterService>[_kService],
   WalkInGuest? guest,
   bool hideMasterIdentity = false,
+  DateTime? startAt,
 }) => BookingConfirmArgs(
   masterId: _kMaster.id,
   master: _kMaster,
   services: services,
-  startAt: _kStartAt,
+  startAt: startAt ?? _kStartAt,
   idempotencyKey: _kIdemKey,
   guest: guest,
   hideMasterIdentity: hideMasterIdentity,
@@ -798,6 +800,11 @@ Future<void> warmAuth(WidgetTester tester) async {
   await container.read(authProvider.future);
 }
 
+// One pinned clock for the app and for the day the test taps.
+// future-date-ok: fixed instant judged against the pinned clockProvider only.
+final DateTime _kPinnedNow = DateTime.utc(2026, 6, 15, 12);
+DateTime _pinnedClock() => _kPinnedNow;
+
 void main() {
   group('BookingConfirmScreen', () {
     Future<GoRouter> pump(
@@ -860,6 +867,38 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('a booking in another year reads with its year (778 D1)', (
+      tester,
+    ) async {
+      final GoRouter router = _router();
+      await tester.pumpRoutedApp(
+        router,
+        overrides: <Object>[
+          // future-date-ok: fixed date judged against the pinned clockProvider only.
+          clockProvider.overrideWithValue(() => DateTime.utc(2026, 6, 15, 12)),
+          appointmentRepositoryProvider.overrideWith(
+            (_) => _FakeAppointmentRepository(
+              appointmentToReturn: _appointmentFixture(),
+            ),
+          ),
+          publicMasterProfileProvider(
+            _kMaster.id,
+          ).overrideWith((ref) => (_kMaster, const <MasterService>[_kService])),
+        ],
+      );
+      unawaited(
+        router.push(
+          RouteNames.bookingConfirm,
+          // future-date-ok: fixed date judged against the pinned clockProvider only.
+          extra: _confirmArgs(startAt: DateTime.utc(2027, 3, 9, 8)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // i18n-finder-ok: the date label under test
+      expect(find.text('вівторок, 9 березня 2027'), findsOneWidget);
     });
 
     testWidgets('renders the master + service summary once data resolves', (
@@ -2313,6 +2352,8 @@ void main() {
                 ),
                 // INDEPENDENT_MASTER — the provider side of the booking.
                 authProvider.overrideWith(_StubAuth.new),
+                // The window shows the year of another year (778 D1).
+                clockProvider.overrideWithValue(() => _kStartAt),
               ],
             );
             unawaited(
@@ -2344,6 +2385,7 @@ void main() {
               formatBookingWindow(
                 _kStartAt,
                 _kStartAt.add(const Duration(minutes: 45)),
+                now: _kStartAt,
               ),
             );
             expect(find.text(expected), findsOneWidget);
@@ -3386,6 +3428,7 @@ void main() {
           await tester.pumpRoutedApp(
             router,
             overrides: <Object>[
+              clockProvider.overrideWithValue(_pinnedClock),
               slotRepositoryProvider.overrideWith((_) => fakeSlots),
               bookingRepositoryProvider.overrideWith((_) => bookings),
               publicMasterProfileProvider(_kMaster.id).overrideWith(
@@ -3396,7 +3439,7 @@ void main() {
           unawaited(router.push(RouteNames.bookingSlots, extra: args));
           await tester.pumpAndSettle();
 
-          final DateTime today = kyivToday(DateTime.now);
+          final DateTime today = kyivToday(_pinnedClock);
           await tester.tapCalendarDay(today.day);
           await tester.pumpAndSettle();
           await tester.tap(find.byKey(const Key('booking-summary-cta')));
@@ -3724,6 +3767,7 @@ void main() {
       await tester.pumpRoutedApp(
         router,
         overrides: <Object>[
+          clockProvider.overrideWithValue(_pinnedClock),
           slotRepositoryProvider.overrideWith((_) => fakeSlots),
           publicMasterProfileProvider(
             _kMaster.id,
@@ -3751,7 +3795,7 @@ void main() {
       // the next calendar day), taps an already-PAST disabled cell, and
       // fails deterministically. Mirrors the same fix in
       // `slot_picker_test.dart` / `salon_time_screen_test.dart`.
-      final DateTime today = kyivToday(DateTime.now);
+      final DateTime today = kyivToday(_pinnedClock);
       await tester.tapCalendarDay(today.day);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
