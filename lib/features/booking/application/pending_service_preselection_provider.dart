@@ -3,8 +3,9 @@
 //
 // Lifecycle:
 //   • [set] — called at result-card navigation time (master / salon card) when
-//     a service filter is active, recording which provider + which service-type
-//     slugs to pre-check.
+//     a service filter or a date is active, recording which provider, which
+//     service-type slugs to pre-check and which day was searched. With neither
+//     the card calls [clear].
 //   • [peekFor] — called on the booking Step 1 screen's FIRST build (via its
 //     `initState`). Returns the payload IFF its [targetId] matches the provider
 //     being booked, WITHOUT mutating state (safe during a build). The screen
@@ -64,18 +65,20 @@ class PendingServicePreselectionController
 
   /// Records the service pre-selection for [targetId] (a master or salon id).
   ///
-  /// Called only when a service filter is active — an empty [serviceTypeSlugs]
-  /// is never passed. The sets are copied into unmodifiable views so a later
+  /// Called when a service filter or a date is active; [serviceTypeSlugs] is
+  /// empty for a date-only search. The sets are copied into unmodifiable views so a later
   /// mutation of the caller's filter set can never rewrite a stored payload.
   void set({
     required String targetId,
     required Set<String> serviceTypeSlugs,
     required Set<String> serviceTypeLabels,
+    DateTime? searchedDay,
   }) {
     state = PendingServicePreselection(
       targetId: targetId,
       serviceTypeSlugs: Set<String>.unmodifiable(serviceTypeSlugs),
       serviceTypeLabels: Set<String>.unmodifiable(serviceTypeLabels),
+      searchedDay: searchedDay,
     );
   }
 

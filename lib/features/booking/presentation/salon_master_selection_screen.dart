@@ -172,6 +172,12 @@ class _SalonMasterSelectionScreenState
     _screenProtection = ref.read(screenProtectionProvider)..acquire();
   }
 
+  /// The coverage provider's key: the args WITHOUT the searched day, which is
+  /// part of their equality and would make the time step (it builds its key
+  /// without one) load every master's coverage a second time.
+  SalonBookingMasterSelectionArgs get _coverageArgs =>
+      widget.args.copyWith(initialVisibleDate: null);
+
   @override
   void dispose() {
     _screenProtection.release();
@@ -282,7 +288,7 @@ class _SalonMasterSelectionScreenState
   void _retryService(String serviceDefId) {
     unawaited(
       ref
-          .read(salonMasterServiceCoverageProvider(widget.args).notifier)
+          .read(salonMasterServiceCoverageProvider(_coverageArgs).notifier)
           .retryService(serviceDefId)
           .catchError((Object _, StackTrace _) {}),
     );
@@ -314,6 +320,7 @@ class _SalonMasterSelectionScreenState
         salonId: widget.args.salonId,
         selectedServiceIds: widget.args.selectedServiceIds,
         assignedServiceIdsByMaster: assignments,
+        initialVisibleDate: widget.args.initialVisibleDate,
       ),
     );
   }
@@ -326,7 +333,7 @@ class _SalonMasterSelectionScreenState
     final salonAsync = ref.watch(publicSalonProfileProvider(salonId));
     final catalogAsync = ref.watch(salonServiceCatalogProvider(salonId));
     final coverageAsync = ref.watch(
-      salonMasterServiceCoverageProvider(widget.args),
+      salonMasterServiceCoverageProvider(_coverageArgs),
     );
 
     final Object? error =
@@ -374,7 +381,9 @@ class _SalonMasterSelectionScreenState
             onRetry: () {
               ref.invalidate(publicSalonProfileProvider(salonId));
               ref.invalidate(salonServiceCatalogProvider(salonId));
-              ref.invalidate(salonMasterServiceCoverageProvider(widget.args));
+              // keepalive-safe: this screen watches the same key in this build, so
+              // the element is listened to when it is invalidated.
+              ref.invalidate(salonMasterServiceCoverageProvider(_coverageArgs));
             },
           ),
         ),

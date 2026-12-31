@@ -286,6 +286,120 @@ void main() {
     });
   });
 
+  group('searched day (phase 763)', () {
+    final DateTime day = DateTime(2027, 2, 14);
+    final SearchFilters dateOnlyFilters = SearchFilters(
+      categoryKey: 'NAILS',
+      dateFrom: day,
+      dateTo: day,
+    );
+
+    for (final (String kind, Widget card, String target, String stub)
+        in <(String, Widget, String, String)>[
+          (
+            'master',
+            MasterResultCard(master: _kMaster, activeFilters: dateOnlyFilters),
+            'master-1',
+            'master-profile-stub',
+          ),
+          (
+            'salon',
+            SalonResultCard(salon: _kSalon, activeFilters: dateOnlyFilters),
+            'salon-xyz',
+            'salon-profile-stub',
+          ),
+        ]) {
+      testWidgets('$kind card, date only: the day is recorded, no services', (
+        tester,
+      ) async {
+        await tester.pumpRoutedApp(_routerFor(card), overrides: _overrides());
+        await tester.pumpAndSettle();
+        final ProviderContainer container = ProviderScope.containerOf(
+          tester.element(find.byWidget(card)),
+        );
+
+        await tester.tap(find.byWidget(card));
+        await tester.pumpAndSettle();
+
+        expect(find.text(stub), findsOneWidget);
+        final PendingServicePreselection? state = _readState(container);
+        expect(state?.targetId, target);
+        expect(state?.serviceTypeSlugs, isEmpty);
+        expect(state?.serviceTypeLabels, isEmpty);
+        expect(state?.searchedDay, day);
+      });
+    }
+
+    final SearchFilters periodFilters = SearchFilters(
+      categoryKey: 'NAILS',
+      dateFrom: day,
+      dateTo: DateTime(2027, 3, 2),
+    );
+
+    for (final (String kind, Widget card) in <(String, Widget)>[
+      (
+        'master',
+        MasterResultCard(master: _kMaster, activeFilters: periodFilters),
+      ),
+      ('salon', SalonResultCard(salon: _kSalon, activeFilters: periodFilters)),
+    ]) {
+      testWidgets('$kind card, a period: the FIRST searched day is recorded', (
+        tester,
+      ) async {
+        await tester.pumpRoutedApp(_routerFor(card), overrides: _overrides());
+        await tester.pumpAndSettle();
+        final ProviderContainer container = ProviderScope.containerOf(
+          tester.element(find.byWidget(card)),
+        );
+
+        await tester.tap(find.byWidget(card));
+        await tester.pumpAndSettle();
+
+        expect(_readState(container)?.searchedDay, day);
+      });
+    }
+
+    for (final (String kind, Widget card) in <(String, Widget)>[
+      (
+        'master',
+        const MasterResultCard(
+          master: _kMaster,
+          activeFilters: _kNoServiceFilters,
+        ),
+      ),
+      (
+        'salon',
+        const SalonResultCard(
+          salon: _kSalon,
+          activeFilters: _kNoServiceFilters,
+        ),
+      ),
+    ]) {
+      testWidgets('$kind card, neither: an old payload is gone', (
+        tester,
+      ) async {
+        await tester.pumpRoutedApp(_routerFor(card), overrides: _overrides());
+        await tester.pumpAndSettle();
+        final ProviderContainer container = ProviderScope.containerOf(
+          tester.element(find.byWidget(card)),
+        );
+        container
+            .read(pendingServicePreselectionControllerProvider.notifier)
+            .set(
+              targetId: 'master-1',
+              serviceTypeSlugs: <String>{'CLASSIC_MANICURE'},
+              serviceTypeLabels: const <String>{},
+              searchedDay: day,
+            );
+
+        await tester.tap(find.byWidget(card));
+        await tester.pumpAndSettle();
+
+        expect(_readState(container), isNull);
+      });
+    }
+  });
+
   // The route-name constants the stubs stand in for — pinned so a route
   // rename that breaks the card's push target is caught here, not only in the
   // integration flow.

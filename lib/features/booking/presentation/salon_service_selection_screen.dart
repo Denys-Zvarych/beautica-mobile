@@ -120,8 +120,9 @@ class _SalonServiceSelectionScreenState
   /// The one-shot search pre-selection for THIS salon. Captured (read-only, via
   /// [peekFor]) in [initState] so it is available synchronously before the
   /// catalogue resolves — [_seedOnce] matches it against the resolved services.
-  /// Null when the client did not arrive from a search with an active service
-  /// filter, or the pending payload targeted a different provider.
+  /// Null when the client did not arrive from a search with a service filter or
+  /// a date, or the pending payload targeted a different provider. Its
+  /// `searchedDay` travels on to the time step.
   PendingServicePreselection? _preselection;
 
   @override
@@ -287,6 +288,7 @@ class _SalonServiceSelectionScreenState
         selectedServiceIds: <String>[
           for (final SalonCatalogService s in selected) s.id,
         ],
+        initialVisibleDate: _preselection?.searchedDay,
       ),
     );
   }

@@ -38,6 +38,8 @@ import 'package:beautica_mobile/features/booking/domain/booking_display_x.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_entry_args.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_slot_picker_args.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
+import 'package:beautica_mobile/features/booking/application/pending_service_preselection_provider.dart';
+import 'package:beautica_mobile/features/booking/domain/pending_service_preselection.dart';
 import 'package:beautica_mobile/features/booking/presentation/booking_detail_screen.dart';
 import 'package:beautica_mobile/features/booking/presentation/service_selector_sheet.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/calendar_button.dart';
@@ -49,6 +51,7 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart' show SvgPicture;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -163,6 +166,9 @@ Future<_MockBookingRepository> _pumpDetail(
 /// `extra` object the rebook CTA pushed.
 class _RebookProbe {
   Object? extra;
+
+  /// Phase 763 D4 — runs while `bookingNew` is being built (at the push).
+  void Function(BuildContext context)? onPush;
 }
 
 Future<_RebookProbe> _pumpDetailRouted(
@@ -197,6 +203,7 @@ Future<_RebookProbe> _pumpDetailRouted(
         builder: (BuildContext context, GoRouterState state) {
           final Object? extra = state.extra;
           probe.extra = extra;
+          probe.onPush?.call(context);
           if (extra is BookingEntryArgs) {
             return ServiceSelectorSheet(
               masterId: extra.masterId,
@@ -409,6 +416,46 @@ void main() {
                 'the rebook shape lands on Step 1 pre-checked but '
                 'EDITABLE — it must never auto-advance past it',
           );
+        },
+      );
+    }
+
+    for (final String serviceId in <String>['s1', '']) {
+      testWidgets(
+        'a search payload for the same master is dropped before the push '
+        '(serviceId "$serviceId")',
+        (tester) async {
+          final Booking booking = _booking(
+            status: BookingStatus.completed,
+            serviceId: serviceId,
+          );
+          final _RebookProbe probe = await _pumpDetailRouted(tester, booking);
+          final ProviderContainer container = ProviderScope.containerOf(
+            tester.element(find.byType(BookingDetailScreen)),
+            listen: false,
+          );
+          container
+              .read(pendingServicePreselectionControllerProvider.notifier)
+              .set(
+                targetId: booking.masterId,
+                serviceTypeSlugs: const <String>{},
+                serviceTypeLabels: const <String>{},
+                searchedDay: DateTime(2028, 7, 1),
+              );
+          bool read = false;
+          PendingServicePreselection? atPush;
+          probe.onPush = (_) {
+            if (read) return;
+            read = true;
+            atPush = container.read(
+              pendingServicePreselectionControllerProvider,
+            );
+          };
+
+          await tapRebook(tester);
+
+          expect(read, isTrue);
+          expect(atPush, isNull);
         },
       );
     }

@@ -199,6 +199,86 @@ void main() {
     });
   });
 
+  group('searched day (phase 763)', () {
+    // future-date-ok: an opaque day token, only stored and read back.
+    final DateTime day = DateTime(2027, 2, 14);
+
+    test('date only: empty sets, the day is kept for the target', () {
+      final c = _make().container;
+
+      _controller(c).set(
+        targetId: 'master-1',
+        serviceTypeSlugs: const <String>{},
+        serviceTypeLabels: const <String>{},
+        searchedDay: day,
+      );
+
+      final PendingServicePreselection got = _controller(
+        c,
+      ).peekFor('master-1')!;
+      expect(got.serviceTypeSlugs, isEmpty);
+      expect(got.searchedDay, day);
+    });
+
+    test('services only: no day', () {
+      final c = _make().container;
+
+      _controller(c).set(
+        targetId: 'master-1',
+        serviceTypeSlugs: <String>{'CLASSIC_MANICURE'},
+        serviceTypeLabels: const <String>{},
+      );
+
+      expect(_controller(c).peekFor('master-1')!.searchedDay, isNull);
+    });
+
+    test('both travel together', () {
+      final c = _make().container;
+
+      _controller(c).set(
+        targetId: 'salon-1',
+        serviceTypeSlugs: <String>{'CLASSIC_MANICURE'},
+        serviceTypeLabels: const <String>{},
+        searchedDay: day,
+      );
+
+      final PendingServicePreselection got = _controller(c).peekFor('salon-1')!;
+      expect(got.serviceTypeSlugs, <String>{'CLASSIC_MANICURE'});
+      expect(got.searchedDay, day);
+    });
+
+    test('another provider never sees the day', () {
+      final c = _make().container;
+
+      _controller(c).set(
+        targetId: 'master-1',
+        serviceTypeSlugs: const <String>{},
+        serviceTypeLabels: const <String>{},
+        searchedDay: day,
+      );
+
+      expect(_controller(c).peekFor('master-2'), isNull);
+    });
+
+    test('logout drops the searched day', () async {
+      final made = _make(auth: _authenticated);
+      final c = made.container;
+      _controller(c).set(
+        targetId: 'master-1',
+        serviceTypeSlugs: const <String>{},
+        serviceTypeLabels: const <String>{},
+        searchedDay: day,
+      );
+
+      made.auth.emit(
+        const AsyncValue<AuthSession>.data(AuthSession.unauthenticated()),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      expect(_state(c), isNull);
+    });
+  });
+
   group('clear', () {
     test('clear() empties a pending payload', () {
       final c = _make().container;

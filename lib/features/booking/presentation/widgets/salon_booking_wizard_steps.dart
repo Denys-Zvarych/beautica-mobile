@@ -217,7 +217,8 @@ Widget _slotGroups(
 // ---------------------------------------------------------------------------
 
 /// The roster month the masters step reads each master's day from.
-ScheduleRange _rosterRange(DateTime date) => addHoursMonthRange(date);
+ScheduleRange _rosterRange(DateTime date, DateTime today) =>
+    addHoursMonthRange(date, clientBookingLastDay(today));
 
 /// [date]'s effective day for [masterId] from the roster map, or `null`.
 EffectiveDay? _rosterDayOf(
@@ -251,7 +252,10 @@ Future<BookingSlot?> _runSalonAddHours({
   required DateTime date,
   required bool confirmFirst,
 }) async {
-  final ScheduleRange range = _rosterRange(date);
+  final ScheduleRange range = _rosterRange(
+    date,
+    kyivToday(ref.read(clockProvider)),
+  );
   EffectiveDay? day;
   try {
     day = _rosterDayOf(
@@ -504,7 +508,8 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
   /// tappable regardless of what the capped subset reports.
   bool Function(DateTime) _unionAvailability(
     Map<String, AsyncValue<List<WorkingDay>>> workingDaysByMaster,
-    DateTime today, {
+    DateTime today,
+    DateTime last, {
     required bool overCap,
   }) {
     final List<Map<int, bool>> resolvedByMaster = <Map<int, bool>>[];
@@ -523,7 +528,7 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
       });
     }
     return (DateTime day) {
-      if (day.isBefore(today)) return false;
+      if (day.isBefore(today) || day.isAfter(last)) return false;
       if (overCap) return true; // truncated subset can never confirm ALL off
       if (workingDaysByMaster.isEmpty) return true; // no covering master yet
       final int key = _dayKey(day);
@@ -536,11 +541,10 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
     };
   }
 
-  /// M560 — the horizon is computed once per build, not per cell.
-  bool Function(DateTime) _addHoursTappable(DateTime today) {
-    // No upper bound here: the calendar horizon (`clientBookingLastDay`) is the
-    // single source of truth for how far out a day can be picked.
-    return (DateTime day) => !day.isBefore(today);
+  /// M560 — [last] is computed once per build, not per cell. The last month
+  /// holds days past the horizon, so the upper bound is explicit.
+  bool Function(DateTime) _addHoursTappable(DateTime today, DateTime last) {
+    return (DateTime day) => !day.isBefore(today) && !day.isAfter(last);
   }
 
   DateTime _firstMonth(DateTime today) => DateTime(today.year, today.month, 1);
@@ -580,6 +584,7 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
       _initialized = true;
     }
     final DateTime visibleMonth = _visibleMonth(today);
+    final DateTime lastDay = clientBookingLastDay(today);
 
     // Single normalisation point — mirrors `SalonMastersStep.build()`.
     final List<MasterService> ordered = widget.services;
@@ -639,6 +644,7 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
                 WorkingDaysQuery.month(
                   masterId: masterId,
                   anyDayInMonth: visibleMonth,
+                  notAfter: lastDay,
                 ),
               ),
             ),
@@ -646,6 +652,7 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
     final bool Function(DateTime) isAvailable = _unionAvailability(
       workingDaysByMaster,
       today,
+      lastDay,
       overCap: overCap,
     );
 
@@ -686,7 +693,7 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
             isAvailable: isAvailable,
             onSelectDay: widget.onSelect,
             tappableWhenUnavailable: widget.allowAddHours
-                ? _addHoursTappable(today)
+                ? _addHoursTappable(today, lastDay)
                 : null,
             onPrevMonth: visibleMonth.isAfter(_firstMonth(today))
                 ? () => _prevMonth(today)
@@ -890,6 +897,8 @@ class _SalonMastersStepState extends ConsumerState<SalonMastersStep> {
         failure: error is Failure ? error : UnknownFailure(cause: error),
         onRetry: () {
           ref.invalidate(salonStaffMastersRosterProvider(widget.salonId));
+          // keepalive-safe: this widget watches the same key in this build, so
+          // the element is listened to when it is invalidated.
           ref.invalidate(salonMasterServiceCoverageProvider(coverageArgs));
         },
       );
@@ -1140,7 +1149,7 @@ class _SalonCollapsedSlotsState extends ConsumerState<_SalonCollapsedSlots> {
         ? ref.watch(
             salonEffectiveScheduleProvider(
               addHours.salonId,
-              _rosterRange(widget.date),
+              _rosterRange(widget.date, kyivToday(ref.read(clockProvider))),
             ).select(
               (AsyncValue<Map<String, List<EffectiveDay>>> v) =>
                   _rosterDayOf(v.value, widget.masterId, widget.date),
@@ -1379,7 +1388,7 @@ class _SalonMasterTileState extends ConsumerState<_SalonMasterTile> {
         ? ref.watch(
             salonEffectiveScheduleProvider(
               widget.addHoursSalonId!,
-              _rosterRange(widget.date),
+              _rosterRange(widget.date, kyivToday(ref.read(clockProvider))),
             ).select(
               (AsyncValue<Map<String, List<EffectiveDay>>> v) =>
                   _rosterDayOf(v.value, m.masterId, widget.date),

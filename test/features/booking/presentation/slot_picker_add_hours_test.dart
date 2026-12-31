@@ -41,6 +41,7 @@ import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -136,6 +137,9 @@ class _FakeSlots implements SlotRepository {
 
   int callsFor(String? key) => workingDaysKeys.where((k) => k == key).length;
 
+  /// The `[from, to]` window of every getWorkingDays call.
+  final List<(DateTime, DateTime)> workingDaysRanges = <(DateTime, DateTime)>[];
+
   @override
   Future<List<BookingSlot>> getMasterSlots({
     required String masterId,
@@ -156,6 +160,7 @@ class _FakeSlots implements SlotRepository {
     CancelToken? cancelToken,
   }) async {
     workingDaysKeys.add(serviceIds?.join(','));
+    workingDaysRanges.add((from, to));
     return <WorkingDay>[
       for (
         DateTime d = from;
@@ -170,8 +175,8 @@ class _FakeSlots implements SlotRepository {
 class _FakeSchedule extends Fake implements ScheduleRepository {
   _FakeSchedule(this.dayUnderTest);
 
-  /// The effective day for [_kDay]; every other August day is a 09:00-18:00
-  /// template day.
+  /// The effective day for its own date; every other day of the asked window
+  /// is a 09:00-18:00 template day.
   EffectiveDay dayUnderTest;
 
   /// Thrown (once per queued entry, in order) by [addExtraHours]; empty = succeed.
@@ -193,10 +198,26 @@ class _FakeSchedule extends Fake implements ScheduleRepository {
   Future<List<EffectiveDay>> effectiveSchedule(
     DateTime from,
     DateTime to,
-  ) async => <EffectiveDay>[
-    for (int d = 1; d <= 31; d++)
-      if (d == _kDay) dayUnderTest else _templateDay(d),
-  ];
+  ) async {
+    effectiveRanges.add((from, to));
+    return <EffectiveDay>[
+      for (
+        DateTime d = from;
+        !d.isAfter(to);
+        d = DateTime(d.year, d.month, d.day + 1)
+      )
+        if (d == dayUnderTest.date)
+          dayUnderTest
+        else
+          EffectiveDay(
+            date: d,
+            source: EffectiveSource.template,
+            intervals: <WorkInterval>[_iv(9, 0, 18, 0)],
+          ),
+    ];
+  }
+
+  final List<(DateTime, DateTime)> effectiveRanges = <(DateTime, DateTime)>[];
 
   @override
   Future<EffectiveDay> addExtraHours(
@@ -329,6 +350,22 @@ void main() {
       expect(p!(DateTime(2026, 8, _kDay)), isTrue);
       expect(p(DateTime(2026, 8, _kDay + 1)), isFalse); // unknown day
       expect(p(DateTime(2026, 8, 9)), isFalse); // past
+    });
+
+    test('walk-in: day off at +181 and +730 tappable, +731 not', () {
+      EffectiveDay off(int days) => EffectiveDay(
+        date: kyivAddDays(today, days),
+        source: EffectiveSource.overrideDayOff,
+        intervals: const <WorkInterval>[],
+      );
+      final bool Function(DateTime)? p = addHoursTappablePredicate(
+        _args(allowAddHours: true),
+        today,
+        <EffectiveDay>[off(181), off(730), off(731)],
+      );
+      expect(p!(kyivAddDays(today, 181)), isTrue);
+      expect(p(kyivAddDays(today, 730)), isTrue);
+      expect(p(kyivAddDays(today, 731)), isFalse);
     });
 
     test('walk-in: month still loading (null) is never tappable', () {
@@ -671,6 +708,90 @@ void main() {
         nullBefore,
         reason: 'the keepAlive serviceIds==null member must NOT be refetched',
       );
+      await _drain(tester);
+    });
+
+    testWidgets('phase 763 — the time step of the last bookable day reads the '
+        'schedule no further than that day', (tester) async {
+      // future-date-ok: relative to the pinned clock (10 August 2026).
+      final DateTime lastDay = DateTime(2028, 8, 9);
+      final slots = _FakeSlots(<BookingSlot>[_slot(10, 0)]);
+      final sched = _FakeSchedule(
+        EffectiveDay(
+          date: lastDay,
+          source: EffectiveSource.template,
+          intervals: <WorkInterval>[_iv(9, 0, 18, 0)],
+        ),
+      );
+      await _pump(tester, allowAddHours: true, slots: slots, schedule: sched);
+      for (int i = 0; i < 24; i++) {
+        final Finder next = find.byKey(
+          const Key('booking-calendar-next-month'),
+        );
+        await tester.ensureVisible(next);
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+      }
+      await tester.tapCalendarDay(9);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('booking-summary-cta')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(SlotTimeScreen), findsOneWidget);
+      expect(sched.effectiveRanges, contains((DateTime(2028, 8), lastDay)));
+      for (final (DateTime _, DateTime to) in sched.effectiveRanges) {
+        expect(to.isAfter(lastDay), isFalse);
+      }
+      await _drain(tester);
+    });
+
+    testWidgets('phase 763 — adding hours on the last bookable day refreshes '
+        'the picker\'s own key, and no read reaches past that day', (
+      tester,
+    ) async {
+      // Kyiv today is 10 August 2026: the last bookable day is 9 August 2028.
+      // future-date-ok: relative to the pinned clock.
+      final DateTime lastDay = DateTime(2028, 8, 9);
+      final (DateTime, DateTime) lastWindow = (DateTime(2028, 8), lastDay);
+      final slots = _FakeSlots(<BookingSlot>[_slot(10, 0)])
+        ..publiclyNonWorking = <int>{9};
+      final sched = _FakeSchedule(
+        EffectiveDay(
+          date: lastDay,
+          source: EffectiveSource.overrideDayOff,
+          intervals: const <WorkInterval>[],
+        ),
+      );
+      await _pump(tester, allowAddHours: true, slots: slots, schedule: sched);
+
+      for (int i = 0; i < 24; i++) {
+        final Finder next = find.byKey(
+          const Key('booking-calendar-next-month'),
+        );
+        await tester.ensureVisible(next);
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+      }
+      int lastMonthReads() =>
+          slots.workingDaysRanges.where((r) => r == lastWindow).length;
+      final int before = lastMonthReads();
+      expect(before, 1);
+
+      await tester.tapCalendarDay(9);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('day-popup-add-hours')));
+      await tester.pumpAndSettle();
+      await _saveEditor(tester);
+
+      expect(sched.adds, hasLength(1));
+      expect(lastMonthReads(), before + 1);
+      for (final (DateTime _, DateTime to) in slots.workingDaysRanges) {
+        expect(to.isAfter(lastDay), isFalse);
+      }
+      for (final (DateTime _, DateTime to) in sched.effectiveRanges) {
+        expect(to.isAfter(lastDay), isFalse);
+      }
+      expect(sched.effectiveRanges, contains(lastWindow));
       await _drain(tester);
     });
   });

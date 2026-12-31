@@ -41,6 +41,7 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/core/widgets/reveal_transition.dart';
+import 'package:beautica_mobile/features/booking/application/pending_service_preselection_provider.dart';
 import 'package:beautica_mobile/features/booking/domain/salon_booking_args.dart';
 import 'package:beautica_mobile/features/favorites/application/favorite_toggle_notifier.dart';
 import 'package:beautica_mobile/features/favorites/domain/favorite_target.dart';
@@ -1331,6 +1332,15 @@ class _ServicesTab extends ConsumerWidget {
                 extra: SalonBookingMasterSelectionArgs(
                   salonId: salonId,
                   selectedServiceIds: <String>[serviceId],
+                  // Phase 763 — this button skips Step 1: read the searched
+                  // day here, and do NOT clear, so the main button still
+                  // arrives pre-checked.
+                  initialVisibleDate: ref
+                      .read(
+                        pendingServicePreselectionControllerProvider.notifier,
+                      )
+                      .peekFor(salonId)
+                      ?.searchedDay,
                 ),
               ),
             ),

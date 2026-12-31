@@ -98,6 +98,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 
 import '../../../../routing/route_names.dart';
+import '../../../booking/application/pending_service_preselection_provider.dart';
 import '../../../booking/domain/booking_entry_args.dart';
 import '../../../booking/domain/salon_booking_args.dart';
 import '../../application/wishlist_notifier.dart';
@@ -128,6 +129,8 @@ mixin WishlistRebookHost<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           "mapper's per-arm null-guard should have refused to build this row",
         );
         if (masterId == null || masterServiceId == null) return;
+        // Phase 763 D4 — not from a search: drop an unused search payload.
+        ref.read(pendingServicePreselectionControllerProvider.notifier).clear();
         await context.pushOnce(
           RouteNames.bookingNew,
           extra: BookingEntryArgs(

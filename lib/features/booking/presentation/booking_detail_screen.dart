@@ -100,6 +100,7 @@ import '../application/booking_detail_notifier.dart';
 import '../application/booking_reschedule_in_flight_notifier.dart';
 import '../application/booking_viewer_role.dart';
 import '../application/bookings_capability.dart';
+import '../application/pending_service_preselection_provider.dart';
 import '../data/booking_providers.dart';
 import '../domain/booking.dart';
 import '../domain/booking_display_x.dart';
@@ -555,6 +556,9 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
   /// expected, here's a plain reason" shape. Fired before the push (both are
   /// synchronous; no `mounted` gap) so it is visible under the fresh screen.
   void _onRebook(Booking booking) {
+    // Phase 763 D4 — a repeat booking is not from a search: an unused payload
+    // of an earlier one must not pre-check services or set the month.
+    ref.read(pendingServicePreselectionControllerProvider.notifier).clear();
     if (booking.serviceId.isEmpty) {
       showWarningSnack(
         context,

@@ -328,6 +328,8 @@ class _SalonTimeScreenState extends ConsumerState<SalonTimeScreen> {
             onRetry: () {
               ref.invalidate(publicSalonProfileProvider(salonId));
               ref.invalidate(salonServiceCatalogProvider(salonId));
+              // keepalive-safe: this screen watches the same key in this build, so
+              // the element is listened to when it is invalidated.
               ref.invalidate(salonMasterServiceCoverageProvider(coverageArgs));
             },
           ),
@@ -475,6 +477,7 @@ class _SalonTimeScreenState extends ConsumerState<SalonTimeScreen> {
                   ),
                   schedule: schedule,
                   avatarGradient: salonAvatarGradient(i),
+                  initialVisibleDate: widget.args.initialVisibleDate,
                   // `onCompleted` is deliberately NOT passed — forward
                   // navigation is CTA-driven now (`_handleNext`, wired below
                   // via `ScheduleConfirmBar.onNext`), never triggered by a

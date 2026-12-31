@@ -320,6 +320,10 @@ class _FakeSlotRepository implements SlotRepository {
   /// the exact per-master request COUNT the date step's fan-out issues.
   final List<String> getWorkingDaysCalls = <String>[];
 
+  /// The `[from, to]` window of each `getWorkingDays` call, same order.
+  final List<(DateTime, DateTime)> getWorkingDaysRanges =
+      <(DateTime, DateTime)>[];
+
   @override
   Future<List<WorkingDay>> getWorkingDays({
     required String masterId,
@@ -329,6 +333,7 @@ class _FakeSlotRepository implements SlotRepository {
     CancelToken? cancelToken,
   }) async {
     getWorkingDaysCalls.add(masterId);
+    getWorkingDaysRanges.add((from, to));
     if (workingDaysHold != null) await workingDaysHold!.future;
     if (workingDaysErrorMasterIds.contains(masterId)) {
       throw DioException(
@@ -1260,19 +1265,30 @@ void main() {
                 'no storm of duplicates on a single chevron tap',
           );
 
-          // Re-tapping the SAME chevron target repeatedly (e.g. a double
-          // tap landing as two gestures) must not re-fire beyond the bound
-          // — `_nextMonth` no-ops past the 3-month horizon, so driving past
-          // it proves no thrash rather than exercising the same month twice.
-          await tester.tap(
-            find.byKey(const Key('booking-calendar-next-month')),
+          // Today is 10 August 2026: the horizon (10 Aug + 730 days) is in
+          // August 2028, 24 steps ahead. One step is taken already.
+          for (int i = 1; i < 24; i++) {
+            await tester.tap(
+              find.byKey(const Key('booking-calendar-next-month')),
+            );
+            await tester.pumpAndSettle();
+          }
+          final int atHorizon = fakeSlots2.getWorkingDaysCalls.length;
+          expect(
+            atHorizon,
+            initialCalls + 24,
+            reason: 'one request per month, none skipped or doubled',
           );
-          await tester.pumpAndSettle();
-          await tester.tap(
-            find.byKey(const Key('booking-calendar-next-month')),
-          );
-          await tester.pumpAndSettle();
-          final int afterHorizon = fakeSlots2.getWorkingDaysCalls.length;
+          // Every month before the last is asked for whole; the last one ends
+          // on the last bookable day.
+          for (final (DateTime from, DateTime to)
+              in fakeSlots2.getWorkingDaysRanges.take(24)) {
+            expect(to, DateTime(from.year, from.month + 1, 0));
+          }
+          expect(fakeSlots2.getWorkingDaysRanges.last, (
+            DateTime(2028, 8, 1),
+            DateTime(2028, 8, 9),
+          ));
 
           await tester.tap(
             find.byKey(const Key('booking-calendar-next-month')),
@@ -1280,11 +1296,47 @@ void main() {
           await tester.pumpAndSettle();
           expect(
             fakeSlots2.getWorkingDaysCalls.length,
-            afterHorizon,
+            atHorizon,
             reason:
-                'past the 3-month horizon the chevron is disabled — no '
-                'further requests fire',
+                'past the horizon month the chevron is disabled — no further '
+                'requests fire',
           );
+        },
+      );
+
+      testWidgets(
+        'phase 763 — an unresolved roster: the last month still stops at the '
+        'last bookable day',
+        (tester) async {
+          final Completer<void> hold = Completer<void>();
+          addTearDown(() {
+            if (!hold.isCompleted) hold.complete();
+          });
+          await _pump(
+            tester,
+            coverage: _coverageAOnly(),
+            slotRepository: _FakeSlotRepository(workingDaysHold: hold),
+          );
+          await _fillClientStepAndAdvance(tester);
+          await _pickService(tester);
+          await tester.pumpAndSettle();
+
+          for (int i = 0; i < 24; i++) {
+            await tester.ensureVisible(
+              find.byKey(const Key('booking-calendar-next-month')),
+            );
+            await tester.tap(
+              find.byKey(const Key('booking-calendar-next-month')),
+            );
+            await tester.pumpAndSettle();
+          }
+
+          Finder handler(int d) => find.descendant(
+            of: find.byKey(Key('booking-calendar-day-$d')),
+            matching: find.byType(GestureDetector),
+          );
+          expect(handler(9), findsOneWidget);
+          expect(handler(10), findsNothing);
         },
       );
 
@@ -3635,17 +3687,16 @@ void _passAGroup() {
     );
 
     testWidgets('date step: a past day is inert and the last horizon month '
-        'still offers a tappable all-off day (owner)', (tester) async {
-      await _pump(
-        tester,
-        coverage: _coverageBoth(),
-        slotRepository: _FakeSlotRepository(
-          workingDaysByMaster: <String, bool Function(DateTime)>{
-            _kMasterA.masterId: (DateTime d) => false,
-            _kMasterB.masterId: (DateTime d) => false,
-          },
-        ),
+        'offers a tappable all-off day up to the horizon only (owner)', (
+      tester,
+    ) async {
+      final _FakeSlotRepository slots = _FakeSlotRepository(
+        workingDaysByMaster: <String, bool Function(DateTime)>{
+          _kMasterA.masterId: (DateTime d) => false,
+          _kMasterB.masterId: (DateTime d) => false,
+        },
       );
+      await _pump(tester, coverage: _coverageBoth(), slotRepository: slots);
       await _fillClientStepAndAdvance(tester);
       await _pickService(tester);
       await tester.pumpAndSettle();
@@ -3657,14 +3708,57 @@ void _passAGroup() {
       expect(handler(9), findsNothing, reason: 'Aug 9 is past');
       expect(handler(21), findsOneWidget);
 
-      for (int i = 0; i < 3; i++) {
+      for (int i = 0; i < 24; i++) {
         await tester.ensureVisible(
           find.byKey(const Key('booking-calendar-next-month')),
         );
         await tester.tap(find.byKey(const Key('booking-calendar-next-month')));
         await tester.pumpAndSettle();
       }
-      expect(handler(28), findsOneWidget, reason: 'Nov 28, all-off, in range');
+      expect(handler(9), findsOneWidget, reason: '9 Aug 2028, the last day');
+      expect(handler(10), findsNothing, reason: '10 Aug 2028 is past it');
+      expect(slots.getWorkingDaysRanges.last, (
+        DateTime(2028, 8, 1),
+        DateTime(2028, 8, 9),
+      ));
+    });
+
+    testWidgets('phase 763 — the masters step on the last bookable day reads '
+        'the roster schedule no further than that day', (tester) async {
+      // Today is 10 August 2026: the last bookable day is 9 August 2028.
+      // future-date-ok: relative to the pinned clock.
+      final DateTime lastDay = DateTime(2028, 8, 9);
+      final _RangeRosterSchedule rosterSchedule = _RangeRosterSchedule();
+      await _pump(
+        tester,
+        coverage: _coverageBoth(),
+        slotRepository: _FakeSlotRepository(),
+        extraOverrides: <Object>[
+          scheduleEditableProvider.overrideWith((ref, scope) => true),
+          salonRosterScheduleRepositoryProvider.overrideWith(
+            (ref) => rosterSchedule,
+          ),
+        ],
+      );
+      await _fillClientStepAndAdvance(tester);
+      await _pickService(tester);
+      await tester.pumpAndSettle();
+      for (int i = 0; i < 24; i++) {
+        await tester.ensureVisible(
+          find.byKey(const Key('booking-calendar-next-month')),
+        );
+        await tester.tap(find.byKey(const Key('booking-calendar-next-month')));
+        await tester.pumpAndSettle();
+      }
+      await tester.tapCalendarDay(9);
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('salon-create-booking-date-next')));
+      await tester.pumpAndSettle();
+
+      expect(rosterSchedule.ranges, isNotEmpty);
+      for (final (DateTime from, DateTime to) in rosterSchedule.ranges) {
+        expect((from, to), (DateTime(2028, 8), lastDay));
+      }
     });
 
     testWidgets('SALON_MASTER with a fully wired roster + editor: no state '
@@ -3969,6 +4063,21 @@ class _FakeRosterSchedule implements SalonRosterScheduleRepository {
     DateTime from,
     DateTime to,
   ) async => byMaster;
+}
+
+/// Records the window of every roster-schedule read.
+class _RangeRosterSchedule implements SalonRosterScheduleRepository {
+  final List<(DateTime, DateTime)> ranges = <(DateTime, DateTime)>[];
+
+  @override
+  Future<Map<String, List<EffectiveDay>>> salonRosterEffectiveSchedule(
+    String salonId,
+    DateTime from,
+    DateTime to,
+  ) async {
+    ranges.add((from, to));
+    return <String, List<EffectiveDay>>{};
+  }
 }
 
 class _FakeMasterSchedule extends Fake implements ScheduleRepository {
