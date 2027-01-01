@@ -172,7 +172,19 @@ class _SearchResultsScreenState extends ConsumerState<SearchResultsScreen> {
     // threshold is crossed do we touch Riverpod at all.
     if (!_scrollController.hasClients) return;
     final ScrollPosition pos = _scrollController.position;
-    if (pos.pixels < pos.maxScrollExtent - _loadMoreThreshold) return;
+    // The list ends with the free space of the bottom bar, so the lead counts
+    // it too. Read without subscribing: `MediaQuery.paddingOf` here would
+    // rebuild the whole page whenever the keyboard opens.
+    final double navInset =
+        context
+            .getInheritedWidgetOfExactType<MediaQuery>()
+            ?.data
+            .padding
+            .bottom ??
+        0;
+    if (pos.pixels < pos.maxScrollExtent - _loadMoreThreshold - navInset) {
+      return;
+    }
 
     // Derived HERE rather than cached from `build()` (perf LOW-3): a `build()`
     // that writes State fields turns into a rebuild loop the moment anyone adds
