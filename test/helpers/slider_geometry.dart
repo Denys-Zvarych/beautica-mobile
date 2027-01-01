@@ -1,4 +1,4 @@
-// Shared slider geometry constants for the test tiers.
+// Shared slider geometry for the test tiers.
 //
 // WHY THIS FILE EXISTS
 // --------------------
@@ -40,6 +40,8 @@
 // RED … 48 → RED, every drift ≥ 4 px caught) is recorded in the drag test's
 // header and still holds through this shared constant.
 
+import 'dart:ui' show Rect;
+
 /// Horizontal inset, in logical pixels, from a `RangeSlider`'s widget rect to
 /// its usable TRACK, on each side.
 ///
@@ -57,3 +59,11 @@
 /// until it passes — fix the theme, or update this constant once (both tiers
 /// read it) together with that test's expectations.
 const double kSliderOverlayInset = 24;
+
+/// The global x that puts a `RangeSlider` thumb at [fraction] (0..1) of its
+/// range, for a slider occupying [sliderRect]. The slider reads the FINAL
+/// pointer x, not the drag delta, so a drag must end exactly here.
+double sliderTargetX(Rect sliderRect, double fraction) =>
+    sliderRect.left +
+    kSliderOverlayInset +
+    fraction * (sliderRect.width - 2 * kSliderOverlayInset);
