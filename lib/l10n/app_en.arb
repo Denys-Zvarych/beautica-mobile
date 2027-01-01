@@ -4176,10 +4176,6 @@
       }
     }
   },
-  "searchRatingNote": "With a rating we show only those who already have reviews",
-  "@searchRatingNote": {
-    "description": "Line under the rating choices."
-  },
   "searchRatingChip": "Rating from {rating}",
   "@searchRatingChip": {
     "description": "Clearable rating chip in the results header; rating is a formatted number.",

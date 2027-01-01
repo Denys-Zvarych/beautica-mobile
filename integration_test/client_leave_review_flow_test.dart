@@ -52,6 +52,7 @@ import '../test/helpers/pixel_census.dart';
 import '../test/helpers/rendered_image_url.dart';
 import '../test/helpers/velvet_snack_matchers.dart';
 import 'support/app_harness.dart';
+import 'support/nav_bar_probe.dart';
 import 'support/edge_to_edge_inset.dart';
 
 void main() {
@@ -182,6 +183,22 @@ void main() {
         'Дуже задоволена, дякую!',
       );
       await AppHarness.settle(tester);
+
+      // Phase 784 — in the real shell the form runs to the screen bottom,
+      // behind the button and the nav pill.
+      final Size screen =
+          tester.view.physicalSize / tester.view.devicePixelRatio;
+      final Rect form = tester.getRect(
+        find.descendant(
+          of: find.byType(LeaveReviewScreen),
+          matching: find.byType(SingleChildScrollView),
+        ),
+      );
+      final Rect submit = tester.getRect(
+        find.byKey(const Key('leave-review-submit')),
+      );
+      expect(form.bottom, screen.height);
+      expect(submit.bottom, lessThanOrEqualTo(restingPill(tester).top));
 
       await tester.tap(find.byKey(const Key('leave-review-submit')));
       await AppHarness.settle(tester);

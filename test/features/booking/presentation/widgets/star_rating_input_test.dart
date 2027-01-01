@@ -50,12 +50,14 @@ class _HostState extends State<_Host> {
   );
 }
 
-Future<void> _pump(WidgetTester tester) => tester.pumpApp(
-  const RepaintBoundary(
+Future<void> _pump(WidgetTester tester, {double? room}) => tester.pumpApp(
+  RepaintBoundary(
     key: kCensusBoundary,
     child: ColoredBox(
       color: BrandColors.base,
-      child: Center(child: _Host()),
+      child: Center(
+        child: SizedBox(width: room, child: const _Host()),
+      ),
     ),
   ),
   width: 400,
@@ -106,6 +108,45 @@ void main() {
       _kEmpty,
     ]);
   });
+
+  // The card leaves 280 dp on a 360 dp phone and 240 dp on a 320 dp one.
+  for (final (double room, double box, double glyph)
+      in <(double, double, double)>[
+        (360, 52, 40),
+        (280, 52, 40),
+        (260, 52, 40),
+        (240, 48, 40),
+        (180, 36, 36),
+      ]) {
+    testWidgets('in $room dp each star is $box x 52 with a $glyph glyph, side '
+        'by side and centred; each one picks its value', (
+      WidgetTester tester,
+    ) async {
+      await _pump(tester, room: room);
+
+      expect(tester.takeException(), isNull);
+      final Rect input = tester.getRect(find.byType(StarRatingInput));
+      for (int n = 1; n <= 5; n++) {
+        final Rect star = tester.getRect(_star(n));
+        expect(star.size, Size(box, 52));
+        expect(
+          star.left,
+          moreOrLessEquals(input.center.dx - box * 2.5 + box * (n - 1)),
+        );
+        expect(
+          tester
+              .getSize(find.descendant(of: _star(n), matching: findAssetStar()))
+              .width,
+          glyph,
+        );
+      }
+      for (final int n in <int>[1, 2, 3, 4, 5]) {
+        await tester.tap(_star(n));
+        await tester.pumpAndSettle();
+        expect(find.text('l$n'), findsOneWidget);
+      }
+    });
+  }
 
   test('assets/icons/star.svg is ONE solid subpath (no inner cut-out)', () {
     final String svg = File('assets/icons/star.svg').readAsStringSync();

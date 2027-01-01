@@ -15,6 +15,7 @@ import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/discovery/presentation/search_filters_screen.dart';
+import 'package:beautica_mobile/features/discovery/presentation/state/search_filters_controller.dart';
 import 'package:beautica_mobile/features/home/application/client_edit_profile_notifier.dart';
 import 'package:beautica_mobile/features/services/data/service_repository.dart';
 import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
@@ -377,6 +378,65 @@ void main() {
 
     expect(router.state.uri.path, RouteNames.clientHome);
     expect(taps, isEmpty);
+  });
+
+  testWidgets('the real search page runs behind its button and the pill, takes '
+      'a tap between them and scrolls clear of both', (tester) async {
+    await _pumpShell(
+      tester,
+      initialLocation: RouteNames.clientSearch,
+      searchPage: const ClientSearchScreen(),
+      extraOverrides: <Object>[
+        authProvider.overrideWith(_ClientAuth.new),
+        clientEditProfileProvider.overrideWith(_ClientProfile.new),
+        approvedCategoriesProvider.overrideWith(
+          (ref) async => const <ServiceCategoryOption>[],
+        ),
+      ],
+    );
+    tester.view.physicalSize = const Size(400, 640);
+    await tester.pumpAndSettle();
+
+    final Finder list = find.byType(ListView).first;
+    expect(tester.getRect(list).bottom, 640);
+
+    final ScrollPosition page = tester
+        .widget<ListView>(list)
+        .controller!
+        .position;
+    final Finder button = find.byKey(const Key('search_show_masters_cta'));
+    final Finder choice = find.byKey(const Key('search_rating_4.5'));
+    // The rating choice under the gap between the button and the pill.
+    final Offset gap = Offset(
+      tester.getCenter(choice).dx,
+      tester.getRect(button).bottom + 8,
+    );
+    page.jumpTo(page.pixels + tester.getCenter(choice).dy - gap.dy);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(choice).contains(gap), isTrue);
+
+    await tester.tapAt(gap);
+    await tester.pumpAndSettle();
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byType(ClientSearchScreen)),
+    );
+    expect(container.read(searchFiltersControllerProvider).minRating, 4.5);
+
+    for (int i = 0; i < 2; i++) {
+      page.jumpTo(page.maxScrollExtent);
+      await tester.pumpAndSettle();
+    }
+    // The last row ends above «Скинути фільтри», which ends above the button.
+    expect(
+      tester.getRect(choice).bottom,
+      lessThanOrEqualTo(
+        tester.getRect(find.byKey(const Key('search_clear_filters'))).top,
+      ),
+    );
+    expect(
+      tester.getRect(button).bottom,
+      lessThanOrEqualTo(tester.getRect(_disc).top),
+    );
   });
 
   testWidgets('«show masters» on search stays above the centre button', (

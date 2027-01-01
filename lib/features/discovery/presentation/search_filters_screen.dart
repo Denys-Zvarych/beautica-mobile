@@ -5,7 +5,7 @@
 // into the real Riverpod + go_router structure, mapping the preview's standalone
 // tokens to the in-app VelvetTouch design system.
 //
-// Layout (scrollable body + sticky CTA):
+// Layout (scrollable body + CTA floating over it, [FloatingFooter]):
 //   1. Top bar — shared [ClientTopBar] (wordmark · bell · burger). Branch root,
 //      so no back button.
 //   2. Pill search field — «Пошук майстра або послуги». LIVE end-to-end: the
@@ -30,7 +30,7 @@
 //      (multi-select, second level — Variant A «Рейка + послуги»).
 //   5. «Вартість послуги» — single-thumb price slider with a live «до N ₴»
 //      readout (collapses to «будь-яка» at the ceiling).
-//   6. Sticky «Показати майстрів» CTA → pushes /search/results with the
+//   6. Floating «Показати майстрів» CTA → pushes /search/results with the
 //      assembled [SearchFilters] in `extra`.
 //
 // The screen assembles [SearchFilters] only; it never calls the search
@@ -68,7 +68,9 @@ import 'state/search_filters_controller.dart';
 import 'widgets/category_rail.dart';
 import 'widgets/locality_tap_row.dart';
 import 'package:beautica_mobile/shared/formatters/rating_text.dart';
+import 'package:beautica_mobile/shared/widgets/bottom_inset_spacer.dart';
 import 'package:beautica_mobile/shared/widgets/edge_fade.dart';
+import 'package:beautica_mobile/shared/widgets/floating_footer.dart';
 import 'package:beautica_mobile/shared/widgets/search_query_field.dart';
 import 'widgets/search_suggestion_list.dart';
 import 'widgets/service_chip_drawer.dart';
@@ -298,61 +300,54 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
       backgroundColor: BrandColors.base,
       // Top bar (wordmark · bell — Пошук omits the burger) AND bottom nav are
       // hosted by ClientShell — this screen is just the body. The shell owns
-      // the single SafeArea(top), so the body must NOT re-wrap one; only the
-      // sticky CTA keeps its own SafeArea(top:false) bottom inset.
+      // the single SafeArea(top), so the body must NOT re-wrap one; the
+      // bottom inset is [FloatingFooter]'s.
       body: RepaintBoundary(
-        child: Column(
-          children: <Widget>[
-            Expanded(
-              child: _SoftEdges(
-                child: _SearchFiltersBody(
-                  l10n: l10n,
-                  scrollController: _scrollController,
-                  errorGate: _shortTried,
-                  onSubmitQuery: _onSubmitQuery,
-                  onClearQuery: _onClearQuery,
-                  searchController: _searchController,
-                  onSettlement: _onSettlement,
-                  onClearSettlement: _clearSettlement,
-                  onPickDistrict: _pickDistrict,
-                  onClearDistrict: _clearDistrict,
-                  onPickSuggestion: _onPickSuggestion,
-                ),
-              ),
+        // Phase 784 — the list runs behind the button and the nav pill.
+        child: FloatingFooter(
+          footer: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              VelvetSpacing.lg,
+              VelvetSpacing.sm,
+              VelvetSpacing.lg,
+              VelvetSpacing.md,
             ),
-            // Sticky CTA pinned below the scrollable body.
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  VelvetSpacing.lg,
-                  VelvetSpacing.sm,
-                  VelvetSpacing.lg,
-                  VelvetSpacing.md,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                // Quiet, low-emphasis reset — ranked clearly BELOW the
+                // primary CTA (a small right-aligned pill, not a competing
+                // button). Self-renders only when a clearable filter is
+                // active.
+                _ClearFiltersButton(
+                  label: l10n.searchClearFilters,
+                  onClear: _clearFilters,
                 ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    // Quiet, low-emphasis reset — ranked clearly BELOW the
-                    // primary CTA (a muted right-aligned text link, not a
-                    // competing raised button). Self-renders only when a
-                    // clearable filter is active.
-                    _ClearFiltersButton(
-                      label: l10n.searchClearFilters,
-                      onClear: _clearFilters,
-                    ),
-                    NeumorphicButton(
-                      key: const Key('search_show_masters_cta'),
-                      label: l10n.searchCtaShowMasters,
-                      icon: Icons.search_rounded,
-                      onPressed: _onTapShowMasters,
-                    ),
-                  ],
+                NeumorphicButton(
+                  key: const Key('search_show_masters_cta'),
+                  label: l10n.searchCtaShowMasters,
+                  icon: Icons.search_rounded,
+                  onPressed: _onTapShowMasters,
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
+          child: _SoftEdges(
+            child: _SearchFiltersBody(
+              l10n: l10n,
+              scrollController: _scrollController,
+              errorGate: _shortTried,
+              onSubmitQuery: _onSubmitQuery,
+              onClearQuery: _onClearQuery,
+              searchController: _searchController,
+              onSettlement: _onSettlement,
+              onClearSettlement: _clearSettlement,
+              onPickDistrict: _pickDistrict,
+              onClearDistrict: _clearDistrict,
+              onPickSuggestion: _onPickSuggestion,
+            ),
+          ),
         ),
       ),
     );
@@ -360,12 +355,13 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
 }
 
 // ---------------------------------------------------------------------------
-// Soft top / bottom edges (phase 778 D5).
+// Soft top edge (phase 778 D5; no bottom edge since phase 784, the content
+// shows behind the button).
 // ---------------------------------------------------------------------------
 
-/// An [EdgeFade] on each end of the page's list, visible only while there is
-/// more in that direction. Driven by a notifier: scrolling rebuilds the two
-/// fades, never the page.
+/// An [EdgeFade] on the top of the page's list, visible only while there is
+/// more above. Driven by a notifier: scrolling rebuilds the fade, never the
+/// page.
 class _SoftEdges extends StatefulWidget {
   const _SoftEdges({required this.child});
 
@@ -376,45 +372,29 @@ class _SoftEdges extends StatefulWidget {
 }
 
 class _SoftEdgesState extends State<_SoftEdges> {
-  final ValueNotifier<({bool top, bool bottom})> _more =
-      ValueNotifier<({bool top, bool bottom})>((top: false, bottom: false));
+  final ValueNotifier<bool> _moreAbove = ValueNotifier<bool>(false);
 
   @override
   void dispose() {
-    _more.dispose();
+    _moreAbove.dispose();
     super.dispose();
   }
 
   /// Depth 0 only: the category and service rows scroll too.
   bool _sync(ScrollMetrics metrics, int depth) {
     if (depth != 0) return false;
-    final ({bool top, bool bottom}) next = (
-      top: metrics.extentBefore > 1,
-      bottom: metrics.extentAfter > 1,
-    );
+    final bool next = metrics.extentBefore > 1;
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
-      // Reported from layout: the fades cannot rebuild in this frame.
+      // Reported from layout: the fade cannot rebuild in this frame.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _more.value = next;
+        if (mounted) _moreAbove.value = next;
       });
     } else {
-      _more.value = next;
+      _moreAbove.value = next;
     }
     return false;
   }
-
-  Widget _edge(Alignment alignment) =>
-      ValueListenableBuilder<({bool top, bool bottom})>(
-        valueListenable: _more,
-        builder: (BuildContext context, ({bool top, bool bottom}) more, _) =>
-            EdgeFade(
-              alignment: alignment,
-              visible: alignment == Alignment.topCenter
-                  ? more.top
-                  : more.bottom,
-            ),
-      );
 
   @override
   Widget build(BuildContext context) {
@@ -428,8 +408,11 @@ class _SoftEdgesState extends State<_SoftEdges> {
           fit: StackFit.expand,
           children: <Widget>[
             widget.child,
-            _edge(Alignment.topCenter),
-            _edge(Alignment.bottomCenter),
+            ValueListenableBuilder<bool>(
+              valueListenable: _moreAbove,
+              builder: (BuildContext context, bool more, _) =>
+                  EdgeFade(alignment: Alignment.topCenter, visible: more),
+            ),
           ],
         ),
       ),
@@ -441,8 +424,9 @@ class _SoftEdgesState extends State<_SoftEdges> {
 // «Скинути фільтри» — quiet secondary reset link.
 //
 // Sits directly above the primary CTA and reads as a subordinate action: a
-// muted, right-aligned text link (small leading refresh glyph), NOT a second
-// raised button competing with «Показати майстрів».
+// muted, right-aligned small pill (leading refresh glyph), opaque because it
+// floats over the moving content (phase 784), and far quieter than «Показати
+// майстрів».
 //
 // Self-renders only when at least one CLEARABLE (non-location) filter is active
 // — query, category, per-service selection, a price bound or a rating floor. A location-only
@@ -460,12 +444,34 @@ class _ClearFiltersButton extends ConsumerWidget {
 
   static final ButtonStyle _clearStyle = TextButton.styleFrom(
     foregroundColor: BrandColors.muted,
+    backgroundColor: BrandColors.base,
+    shape: const StadiumBorder(),
     textStyle: VelvetText.discClearButton,
     padding: const EdgeInsets.symmetric(
-      horizontal: VelvetSpacing.sm,
+      horizontal: VelvetSpacing.sm + VelvetSpacing.xs,
       vertical: VelvetSpacing.xs,
     ),
+    backgroundBuilder: _raised,
   );
+
+  /// The raised face. Not [Ink], which clips the shadow to the button's box;
+  /// the opaque face hides the splash, so a press tints it instead.
+  static Widget _raised(
+    BuildContext context,
+    Set<WidgetState> states,
+    Widget? child,
+  ) => DecoratedBox(
+    decoration: ShapeDecoration(
+      color: states.contains(WidgetState.pressed)
+          ? Color.alphaBlend(_pressedTint, BrandColors.base)
+          : BrandColors.base,
+      shape: const StadiumBorder(),
+      shadows: VelvetShadows.extrudedSmall,
+    ),
+    child: child,
+  );
+
+  static final Color _pressedTint = BrandColors.muted.withValues(alpha: 0.12);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -503,6 +509,8 @@ class _ClearFiltersButton extends ConsumerWidget {
           icon: const Icon(Icons.refresh_rounded, size: 16),
           label: Text(label),
           style: _clearStyle,
+          // A backgroundBuilder clips by default, which would cut the shadow.
+          clipBehavior: Clip.none,
         ),
       ),
     );
@@ -558,7 +566,9 @@ class _SearchFiltersBody extends ConsumerWidget {
             VelvetSpacing.lg,
             VelvetSpacing.sm,
             VelvetSpacing.lg,
-            VelvetSpacing.xl,
+            // Phase 784 D10 — «Скинути фільтри», which comes with a tap on the
+            // last row, must not cover it.
+            VelvetSpacing.xxl,
           ),
           children: <Widget>[
             // ── Pill search field ──────────────────────────────────────────
@@ -614,6 +624,8 @@ class _SearchFiltersBody extends ConsumerWidget {
 
             // ── Рейтинг (phase 767) ────────────────────────────────────────
             const _RatingSection(),
+            // Clear of the button and the nav pill the list runs behind.
+            const BottomInsetSpacer(),
           ],
         );
       },
@@ -1103,7 +1115,6 @@ class _GridEmpty extends StatelessWidget {
 
 // ---------------------------------------------------------------------------
 // Рейтинг (phase 767) — one choice of «Будь-який» and [kSearchRatingFloors].
-// The note is always there, so nothing moves on a tap.
 // ---------------------------------------------------------------------------
 
 class _RatingSection extends ConsumerWidget {
@@ -1136,15 +1147,6 @@ class _RatingSection extends ConsumerWidget {
                     .setMinRating(f),
               ),
           ],
-        ),
-        const SizedBox(height: VelvetSpacing.xs),
-        Padding(
-          padding: const EdgeInsets.only(left: 6),
-          child: Text(
-            l10n.searchRatingNote,
-            key: const Key('search_rating_note'),
-            style: VelvetText.discCaptionMuted,
-          ),
         ),
       ],
     );
@@ -1451,6 +1453,7 @@ class _PriceField extends StatelessWidget {
                     key: fieldKey,
                     controller: controller,
                     onChanged: onChanged,
+                    scrollPadding: FloatingFooter.fieldScrollPadding(context),
                     keyboardType: TextInputType.number,
                     textInputAction: TextInputAction.done,
                     inputFormatters: formatters,

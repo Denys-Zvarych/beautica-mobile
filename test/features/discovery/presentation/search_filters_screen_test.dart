@@ -46,6 +46,8 @@
 //     disabled gate cannot be reached any more — there is no half-chosen
 //     locality state left to be in).
 
+import 'package:beautica_mobile/core/theme/brand_colors.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'dart:async';
 
 import 'package:beautica_mobile/shared/formatters/rating_text.dart';
@@ -1533,73 +1535,74 @@ void main() {
     });
   });
 
-  group('ClientSearchScreen — soft edges (phase 778 D5)', () {
-    bool edge(WidgetTester tester, Alignment alignment) => tester
-        .widgetList<EdgeFade>(find.byType(EdgeFade))
-        .firstWhere((EdgeFade f) => f.alignment == alignment)
-        .visible;
+  group('ClientSearchScreen — soft top edge (phases 778, 784)', () {
+    // One fade only, on the top: the bottom one went with phase 784.
+    bool edge(WidgetTester tester) {
+      final EdgeFade fade = tester.widget<EdgeFade>(find.byType(EdgeFade));
+      expect(fade.alignment, Alignment.topCenter);
+      return fade.visible;
+    }
 
     ScrollPosition page(WidgetTester tester) => tester
         .widget<ListView>(find.byType(ListView).first)
         .controller!
         .position;
 
-    testWidgets('each edge only while there is more; on when the keyboard '
-        'opens; a sideways row changes nothing', (tester) async {
+    testWidgets('on only after scrolling, off again at the top; the keyboard '
+        'alone does not turn it on', (tester) async {
       await _pumpScreen(tester);
       await tester.pumpAndSettle();
       // Tall surface: nothing to scroll.
-      expect(edge(tester, Alignment.topCenter), isFalse);
-      expect(edge(tester, Alignment.bottomCenter), isFalse);
+      expect(edge(tester), isFalse);
 
       tester.view.viewInsets = const FakeViewPadding(bottom: 1800);
       addTearDown(tester.view.resetViewInsets);
       await tester.pumpAndSettle();
-      expect(edge(tester, Alignment.topCenter), isFalse);
-      expect(edge(tester, Alignment.bottomCenter), isTrue);
+      expect(edge(tester), isFalse);
 
       page(tester).jumpTo(page(tester).maxScrollExtent);
       await tester.pumpAndSettle();
-      expect(edge(tester, Alignment.topCenter), isTrue);
-      expect(edge(tester, Alignment.bottomCenter), isFalse);
+      expect(edge(tester), isTrue);
+
+      page(tester).jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(edge(tester), isFalse);
     });
 
-    testWidgets('the category row does not switch the edges', (tester) async {
+    testWidgets('the category row does not switch the edge', (tester) async {
       await _pumpScreen(tester, categories: const AsyncData(_eightCategories));
       await tester.pumpAndSettle();
       tester.view.physicalSize = const Size(360, 2400);
       await tester.pumpAndSettle();
-      expect(edge(tester, Alignment.bottomCenter), isFalse);
 
       final Finder rail = find.byType(CategoryRailTile).first;
       await tester.drag(rail, const Offset(-200, 0));
       await tester.pumpAndSettle();
 
-      expect(edge(tester, Alignment.topCenter), isFalse);
-      expect(edge(tester, Alignment.bottomCenter), isFalse);
+      expect(edge(tester), isFalse);
     });
 
-    testWidgets('a tap goes through a soft edge', (tester) async {
+    testWidgets('a tap goes through the top edge', (tester) async {
       await _pumpScreen(tester);
       await tester.pumpAndSettle();
       final Finder field = find.byKey(const Key('search_city_value'));
       final Finder list = find.byType(ListView).first;
-      final double cta = 2400 - tester.getRect(list).bottom;
-      // The settlement field ends 4 dp above the end of the list: under the
-      // bottom fade.
-      tester.view.physicalSize = Size(
-        900,
-        tester.getRect(field).bottom + 4 + cta,
-      );
+      tester.view.physicalSize = const Size(900, 500);
       await tester.pumpAndSettle();
-      expect(edge(tester, Alignment.bottomCenter), isTrue);
+      // The settlement field starts 4 dp below the top of the list: under the
+      // fade.
+      page(
+        tester,
+      ).jumpTo(tester.getRect(field).top - tester.getRect(list).top - 4);
+      await tester.pumpAndSettle();
+      expect(edge(tester), isTrue);
       expect(
-        tester.getRect(field).bottom,
-        greaterThan(tester.getRect(list).bottom - 28),
+        tester.getRect(field).top,
+        lessThan(tester.getRect(list).top + 28),
       );
 
       await tester.tapAt(
-        Offset(tester.getCenter(field).dx, tester.getRect(field).bottom - 6),
+        Offset(tester.getCenter(field).dx, tester.getRect(field).top + 6),
       );
       await tester.pumpAndSettle();
 
@@ -2013,7 +2016,6 @@ void main() {
     const Key any = Key('search_rating_any');
     const Key four = Key('search_rating_4.0');
     const Key fourHalf = Key('search_rating_4.5');
-    const Key note = Key('search_rating_note');
     const Key clear = Key('search_clear_filters');
 
     bool chosen(Key key) => find
@@ -2029,34 +2031,44 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('default «Будь-який», with the note and no reset link', (
-      tester,
-    ) async {
-      await _pumpScreen(tester);
-      await tester.pumpAndSettle();
-      final AppLocalizations l10n = await _uk();
+    testWidgets(
+      'default «Будь-який», nothing under the choices, no reset link',
+      (tester) async {
+        await _pumpScreen(tester);
+        await tester.pumpAndSettle();
+        final AppLocalizations l10n = await _uk();
 
-      expect(find.text(l10n.searchRatingLabel), findsOneWidget);
-      expect(find.text(l10n.searchRatingAny), findsOneWidget);
-      for (final double floor in kSearchRatingFloors) {
-        expect(
-          find.text(l10n.searchRatingFrom(ratingText(floor, l10n.localeName))),
-          findsOneWidget,
+        expect(find.text(l10n.searchRatingLabel), findsOneWidget);
+        expect(find.text(l10n.searchRatingAny), findsOneWidget);
+        for (final double floor in kSearchRatingFloors) {
+          expect(
+            find.text(
+              l10n.searchRatingFrom(ratingText(floor, l10n.localeName)),
+            ),
+            findsOneWidget,
+          );
+        }
+        expect(chosen(any), isTrue);
+        expect(chosen(four), isFalse);
+        expect(chosen(fourHalf), isFalse);
+        expect(find.byKey(const Key('search_rating_note')), findsNothing);
+        // The choices are the last thing on the page before the end spacer.
+        final Column section = tester.widget<Column>(
+          find
+              .ancestor(of: find.byKey(any), matching: find.byType(Column))
+              .first,
         );
-      }
-      expect(chosen(any), isTrue);
-      expect(chosen(four), isFalse);
-      expect(chosen(fourHalf), isFalse);
-      expect(tester.widget<Text>(find.byKey(note)).data, l10n.searchRatingNote);
-      expect(find.byKey(clear), findsNothing);
-    });
+        expect(section.children.last, isA<Wrap>());
+        expect(find.byKey(clear), findsNothing);
+      },
+    );
 
     testWidgets('choose, change, tap again, «Будь-який»; nothing moves', (
       tester,
     ) async {
       await _pumpScreen(tester);
       await tester.pumpAndSettle();
-      final double noteTop = tester.getTopLeft(find.byKey(note)).dy;
+      final double choiceTop = tester.getTopLeft(find.byKey(any)).dy;
 
       await tap(tester, four);
       expect(_filters(tester).minRating, 4);
@@ -2071,7 +2083,7 @@ void main() {
       await tap(tester, fourHalf);
       expect(_filters(tester).minRating, 4.5);
 
-      expect(tester.getTopLeft(find.byKey(note)).dy, noteTop);
+      expect(tester.getTopLeft(find.byKey(any)).dy, choiceTop);
 
       await tap(tester, any);
       expect(_filters(tester).minRating, isNull);
@@ -2133,6 +2145,101 @@ void main() {
       handle.dispose();
     });
 
+    Future<void> toEnd(WidgetTester tester) async {
+      final ScrollPosition page = tester
+          .widget<ListView>(find.byType(ListView).first)
+          .controller!
+          .position;
+      // Twice: the extent of a lazy list is an estimate until its end is built.
+      for (int i = 0; i < 2; i++) {
+        page.jumpTo(page.maxScrollExtent);
+        await tester.pumpAndSettle();
+      }
+    }
+
+    testWidgets('the end of the page is 56 dp under the choices', (
+      tester,
+    ) async {
+      await _pumpScreen(tester);
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(360, 640);
+      await tester.pumpAndSettle();
+      await toEnd(tester);
+
+      // 48 of the list's end and 8 above the button.
+      expect(
+        tester.getRect(find.byKey(const Key('search_show_masters_cta'))).top -
+            tester.getRect(find.byKey(any)).bottom,
+        56,
+      );
+    });
+
+    for (final (Size size, double scale) in <(Size, double)>[
+      (const Size(360, 640), 1),
+      (const Size(320, 568), 1.3),
+    ]) {
+      testWidgets('«Скинути фільтри», coming with a choice at the end of the '
+          'page, covers none of the choices ($size, text $scale)', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await _pumpScreen(tester);
+        await tester.pumpAndSettle();
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        await toEnd(tester);
+
+        await tap(tester, fourHalf);
+        // The end gap grew under the link: the end is reachable again.
+        if (scale != 1) await toEnd(tester);
+
+        final Rect link = tester.getRect(find.byKey(clear));
+        for (final Key key in <Key>[any, four, fourHalf]) {
+          final Rect choice = tester.getRect(find.byKey(key));
+          expect(choice.overlaps(link), isFalse, reason: '$key');
+          expect(choice.bottom, lessThanOrEqualTo(link.top), reason: '$key');
+        }
+      });
+    }
+
+    // Phase 784 D4 — the link floats over moving content, so it has a face.
+    testWidgets('«Скинути фільтри» is an opaque pill that a press tints', (
+      tester,
+    ) async {
+      await _pumpScreen(tester);
+      await tester.pumpAndSettle();
+      await tap(tester, fourHalf);
+      ShapeDecoration face() => tester
+          .widgetList<DecoratedBox>(
+            find.descendant(
+              of: find.byKey(clear),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .map((DecoratedBox box) => box.decoration)
+          .whereType<ShapeDecoration>()
+          .single;
+
+      expect(face().color, BrandColors.base);
+      expect(face().shadows, VelvetShadows.extrudedSmall);
+      expect(
+        tester.getSize(find.byKey(clear)).height,
+        greaterThanOrEqualTo(48),
+      );
+
+      final TestGesture press = await tester.startGesture(
+        tester.getCenter(find.byKey(clear)),
+      );
+      // fixed-wait-ok: the press highlight starts after the tap-down delay; a held pointer never settles into a finder.
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(face().color, isNot(BrandColors.base));
+      expect(face().color!.a, 1);
+      await press.cancel();
+      await tester.pumpAndSettle();
+      expect(face().color, BrandColors.base);
+    });
+
     for (final double width in <double>[320, 360, 414]) {
       for (final double scale in <double>[1, 1.3]) {
         testWidgets('no overflow at $width dp, text size $scale', (
@@ -2146,7 +2253,7 @@ void main() {
           await tap(tester, fourHalf);
 
           expect(tester.takeException(), isNull);
-          for (final Key key in <Key>[any, four, fourHalf, note]) {
+          for (final Key key in <Key>[any, four, fourHalf]) {
             expect(tester.getRect(find.byKey(key)).right, lessThan(width));
           }
         });

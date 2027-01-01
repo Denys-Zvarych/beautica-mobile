@@ -62,7 +62,8 @@ class StarRatingInput extends StatefulWidget {
 class _StarRatingInputState extends State<StarRatingInput>
     with SingleTickerProviderStateMixin {
   static const int _count = 5;
-  static const double _starBox = 52; // generous 52 dp tap target per star.
+  // 52 dp tap target per star; a narrow row shrinks the box width only.
+  static const double _starBox = 52;
 
   // Hoisted display styles — computed once, never per build/frame.
   static final TextStyle _labelRatedStyle = VelvetText.feedbackRatingWord;
@@ -151,17 +152,21 @@ class _StarRatingInputState extends State<StarRatingInput>
                 size: 40,
                 color: filled ? BrandColors.accent : BrandColors.faint,
               );
-              return GestureDetector(
-                key: ValueKey<String>('review-star-${i + 1}'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () => _select(i + 1),
-                child: SizedBox(
-                  width: _starBox,
-                  height: _starBox,
-                  child: Center(
-                    child: filled
-                        ? ScaleTransition(scale: _pops[i], child: icon)
-                        : icon,
+              // Below 5 x 52 dp the stars share the width: the gap around
+              // the 40 dp glyph gives way first, then the glyph.
+              return Flexible(
+                child: GestureDetector(
+                  key: ValueKey<String>('review-star-${i + 1}'),
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => _select(i + 1),
+                  child: SizedBox(
+                    width: _starBox,
+                    height: _starBox,
+                    child: Center(
+                      child: filled
+                          ? ScaleTransition(scale: _pops[i], child: icon)
+                          : icon,
+                    ),
                   ),
                 ),
               );

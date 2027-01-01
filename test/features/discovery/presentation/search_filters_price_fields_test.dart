@@ -110,6 +110,89 @@ Text _readout(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(const Key('search_price_readout')));
 
 void main() {
+  // Phase 784 D6 — the button floats over the end of the list: a focused field
+  // must be scrolled above it, not only above the keyboard.
+  group('a price field being typed in stays above the button', () {
+    for (final double scale in <double>[1, 1.3]) {
+      for (final String key in <String>[
+        'search_price_min_field',
+        'search_price_max_field',
+      ]) {
+        testWidgets('$key, text size $scale', (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await _pumpScreen(tester);
+          await tester.pumpAndSettle();
+          tester.view.physicalSize = const Size(360, 640);
+          await tester.pumpAndSettle();
+          final ScrollPosition page = tester
+              .widget<ListView>(find.byType(ListView).first)
+              .controller!
+              .position;
+          // The field sits just above the button, where the keyboard will be.
+          await tester.scrollUntilVisible(
+            find.byKey(Key(key)),
+            60,
+            scrollable: find.byType(Scrollable).first,
+          );
+          await tester.pumpAndSettle();
+
+          await tester.tap(find.byKey(Key(key)), warnIfMissed: false);
+          await tester.pump();
+          tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+          addTearDown(tester.view.resetViewInsets);
+          await tester.pumpAndSettle();
+
+          final Rect field = tester.getRect(find.byKey(Key(key)));
+          final Rect button = tester.getRect(
+            find.byKey(const Key('search_show_masters_cta')),
+          );
+          expect(button.bottom, lessThanOrEqualTo(640 - 260));
+          expect(field.bottom, lessThanOrEqualTo(button.top));
+          expect(field.top, greaterThanOrEqualTo(0));
+          expect(page.pixels, greaterThan(0));
+        });
+      }
+    }
+  });
+
+  // Phase 784 — the tightest phone: «Скинути фільтри» is shown as well.
+  testWidgets('320 x 568, text size 1.3, keyboard and «Скинути фільтри»: no '
+      'overflow, the typed field stays above the link', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await _pumpScreen(tester);
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(320, 568);
+    await tester.pumpAndSettle();
+    final Finder field = find.byKey(const Key('search_price_max_field'));
+    await tester.scrollUntilVisible(
+      field,
+      60,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(field, warnIfMissed: false);
+    await tester.pump();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 220);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    await tester.enterText(field, '900');
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final Rect link = tester.getRect(
+      find.byKey(const Key('search_clear_filters')),
+    );
+    final Rect button = tester.getRect(
+      find.byKey(const Key('search_show_masters_cta')),
+    );
+    expect(button.bottom, lessThanOrEqualTo(568 - 220));
+    expect(link.bottom, lessThanOrEqualTo(button.top));
+    expect(tester.getRect(field).top, greaterThanOrEqualTo(0));
+    expect(tester.getRect(field).bottom, lessThanOrEqualTo(button.top));
+  });
+
   // Phase 778 D11. `enterText` with the whole number hides the fault, so every
   // value is entered digit by digit.
   group('typing a price never changes the other field (778 D11)', () {
