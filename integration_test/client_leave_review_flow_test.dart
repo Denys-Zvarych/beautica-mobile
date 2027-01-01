@@ -197,8 +197,10 @@ void main() {
       final Rect submit = tester.getRect(
         find.byKey(const Key('leave-review-submit')),
       );
-      expect(form.bottom, screen.height);
-      expect(submit.bottom, lessThanOrEqualTo(restingPill(tester).top));
+      // Half a logical pixel of slack: on a device the pixel ratio is not a
+      // whole number, so the two sides differ by float rounding.
+      expect(form.bottom, moreOrLessEquals(screen.height, epsilon: 0.5));
+      expect(submit.bottom, lessThanOrEqualTo(restingPill(tester).top + 0.5));
 
       await tester.tap(find.byKey(const Key('leave-review-submit')));
       await AppHarness.settle(tester);
