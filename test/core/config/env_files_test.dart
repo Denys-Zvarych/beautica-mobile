@@ -48,10 +48,9 @@ void main() {
         expect(m.keys.toSet(), keys);
       });
 
-      test('small photos switch is true or false', () {
-        expect(m['BEAUTICA_SMALL_PHOTOS'], anyOf('true', 'false'));
-        // Phase 758 (D20): prod stays off until the release PR.
-        expect(m['BEAUTICA_SMALL_PHOTOS'], e.key == 'prod' ? 'false' : 'true');
+      test('small photos are on', () {
+        // Phase 758 (D20): prod is on since the 1.18.0 release.
+        expect(m['BEAUTICA_SMALL_PHOTOS'], 'true');
       });
 
       test('BEAUTICA_ENV matches the file name', () {
