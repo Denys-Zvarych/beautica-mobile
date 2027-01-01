@@ -98,7 +98,7 @@
 // Cloudflare CA rotation. Do NOT "fix the asymmetry" by pinning media too.
 //
 // ---------------------------------------------------------------------------
-// WHY TWO ROOTS  (this is the part that was actually broken)
+// WHY FOUR ROOTS  (X1 + X2 first, YR + YE added by phase 798)
 // ---------------------------------------------------------------------------
 // Live chain, captured 2026-07-22:
 //
@@ -121,6 +121,15 @@
 //
 // Trusting both roots is STRICTLY WIDENING — it accepts everything the X1-only
 // anchor accepted plus the shortened chain — so it cannot regress connectivity.
+//
+// YR and YE (phase 798): Let's Encrypt's new roots are already in the live
+// chains (2027-01-01), held up by cross-signed copies:
+//     api.beautica.app <- YR2 <- Root YR <- ISRG Root X1  (copy ends 2032-09-02)
+//     staging          <- YE2 <- Root YE <- ISRG Root X2
+// The day a cross-signed copy is no longer sent, a build without Root YR / YE
+// loses the API, the version check included. The self-signed roots are anchors
+// of their own so that chain validates too. Same owner, and their keys were
+// already trusted through X1 / X2, so the pin is not weaker.
 
 import 'dart:developer';
 import 'dart:io';
@@ -154,14 +163,21 @@ part 'dio_provider.g.dart';
 
 /// The pinned trust anchors, in chain-validation preference order.
 ///
-/// Both are required — see the "WHY TWO ROOTS" analysis in the file header.
+/// All four are required — see the "WHY FOUR ROOTS" analysis in the file header.
 /// These MUST stay byte-identical to the `@raw/` copies referenced by
-/// `android/app/src/{staging,prod}/res/xml/network_security_config.xml`; the two
+/// `android/app/src/{staging,prod,debug}/res/xml/network_security_config.xml`; the two
 /// enforcement points are only meaningful if they agree.
 const List<String> _pinnedRootCertAssets = <String>[
   'assets/certs/isrg_root_x1.pem',
   'assets/certs/isrg_root_x2.pem',
+  'assets/certs/isrg_root_yr.pem',
+  'assets/certs/isrg_root_ye.pem',
 ];
+
+/// Test seam: the app's own anchor list, so tests compare every other place
+/// (Android XML, `res/raw/`) against it instead of a second hand-kept list.
+@visibleForTesting
+const List<String> debugPinnedRootCertAssets = _pinnedRootCertAssets;
 
 /// Cached [SecurityContext] built from [_pinnedRootCertAssets].
 ///

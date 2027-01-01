@@ -2,7 +2,7 @@
 <!--
     PROD network security configuration (phase 408, D4). Overrides src/main's.
     Prod API host only (chain: LE YR2 <- ISRG Root YR <- X1 cross-sign).
-    Anchors: ISRG Root X1 + X2 (see src/main/res/xml/network_security_config.xml for the
+    Anchors: ISRG Root X1 + X2 + YR + YE (see src/main/res/xml/network_security_config.xml for the
     why and the verified chains). Media hosts are intentionally NOT pinned.
     No <debug-overrides> here on purpose: lint merges same-named configs across source sets
     and allows at most one (src/main has it); debug builds use src/debug's file anyway.
@@ -19,6 +19,8 @@
         <trust-anchors>
             <certificates src="@raw/isrg_root_x1" />
             <certificates src="@raw/isrg_root_x2" />
+            <certificates src="@raw/isrg_root_yr" />
+            <certificates src="@raw/isrg_root_ye" />
         </trust-anchors>
     </domain-config>
 
