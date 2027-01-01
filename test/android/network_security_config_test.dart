@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:beautica_mobile/core/network/dio_provider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// File-scan guard for the phase 408 per-flavor TLS / App-Link / applicationId
@@ -16,15 +17,39 @@ String _read(String p) {
 }
 
 /// `<domain ...>HOST</domain>` values inside non-comment XML.
-List<String> _domains(String xml) {
-  final String noComments = xml.replaceAll(
-    RegExp(r'<!--.*?-->', dotAll: true),
-    '',
-  );
-  return RegExp(
-    r'<domain\b[^>]*>([^<]+)</domain>',
-  ).allMatches(noComments).map((RegExpMatch m) => m.group(1)!.trim()).toList();
+List<String> _domains(String xml) => RegExp(r'<domain\b[^>]*>([^<]+)</domain>')
+    .allMatches(_noComments(xml))
+    .map((RegExpMatch m) => m.group(1)!.trim())
+    .toList();
+
+String _noComments(String xml) =>
+    xml.replaceAll(RegExp(r'<!--.*?-->', dotAll: true), '');
+
+/// Every `<certificates src="...">` value in [xml], either quote style.
+List<String> _certSrcs(String xml) => RegExp(
+  r'''<certificates\b[^>]*\bsrc\s*=\s*["']([^"']+)["']''',
+).allMatches(xml).map((RegExpMatch m) => m.group(1)!).toList();
+
+/// The bodies of every `<[tag]>` element outside comments.
+List<String> _blocks(String xml, String tag) => RegExp(
+  '<$tag\\b.*?</$tag>',
+  dotAll: true,
+).allMatches(_noComments(xml)).map((RegExpMatch m) => m.group(0)!).toList();
+
+/// `<certificates src="...">` of the one `<domain-config>` that pins [host].
+List<String> _anchorsFor(String xml, String host) {
+  final String block = _blocks(
+    xml,
+    'domain-config',
+  ).singleWhere((String b) => b.contains('>$host</domain>'));
+  return _certSrcs(block);
 }
+
+/// The `@raw/` names the app's own anchor list demands of every XML.
+final List<String> _appAnchors = <String>[
+  for (final String asset in debugPinnedRootCertAssets)
+    '@raw/${asset.split('/').last.replaceAll('.pem', '')}',
+];
 
 void main() {
   final String main = _read('$_res/main/res/xml/network_security_config.xml');
@@ -32,6 +57,7 @@ void main() {
     '$_res/staging/res/xml/network_security_config.xml',
   );
   final String prod = _read('$_res/prod/res/xml/network_security_config.xml');
+  final String debug = _read('$_res/debug/res/xml/network_security_config.xml');
   final String gradle = _read('android/app/build.gradle.kts');
   final String manifest = _read('$_res/main/AndroidManifest.xml');
 
@@ -40,16 +66,56 @@ void main() {
     expect(main, contains('<base-config cleartextTrafficPermitted="false">'));
   });
 
-  test('src/staging pins only the staging API host, with both ISRG roots', () {
+  test('src/staging pins only the staging API host, with the app anchors', () {
     expect(_domains(staging), <String>[_stagingHost]);
-    expect(staging, contains('@raw/isrg_root_x1'));
-    expect(staging, contains('@raw/isrg_root_x2'));
+    expect(_anchorsFor(staging, _stagingHost), unorderedEquals(_appAnchors));
   });
 
-  test('src/prod pins only the prod API host, with both ISRG roots', () {
+  test('src/prod pins only the prod API host, with the app anchors', () {
     expect(_domains(prod), <String>[_prodHost]);
-    expect(prod, contains('@raw/isrg_root_x1'));
-    expect(prod, contains('@raw/isrg_root_x2'));
+    expect(_anchorsFor(prod, _prodHost), unorderedEquals(_appAnchors));
+  });
+
+  // src/debug overrides both flavor files for debug builds.
+  test('src/debug anchors both API hosts with the app anchors', () {
+    for (final String host in <String>[_stagingHost, _prodHost]) {
+      expect(_anchorsFor(debug, host), unorderedEquals(_appAnchors));
+    }
+  });
+
+  // A user CA there would let a proxy read every host the domain-config does
+  // not pin; an extra anchor is a widening nobody decided on.
+  test('every base-config trusts the system store and nothing else', () {
+    for (final (String flavor, String xml) in <(String, String)>[
+      ('main', main),
+      ('staging', staging),
+      ('prod', prod),
+      ('debug', debug),
+    ]) {
+      final List<String> base = _blocks(xml, 'base-config');
+      expect(base, hasLength(1), reason: flavor);
+      expect(_certSrcs(base.single), <String>['system'], reason: flavor);
+    }
+  });
+
+  test('release configs name no anchor beyond system and the app roots', () {
+    for (final (String flavor, String xml) in <(String, String)>[
+      ('staging', staging),
+      ('prod', prod),
+    ]) {
+      expect(
+        _certSrcs(_noComments(xml)),
+        unorderedEquals(<String>['system', ..._appAnchors]),
+        reason: flavor,
+      );
+    }
+    // src/main is the release file of any build with no flavor override: user
+    // CAs only inside <debug-overrides>, which release builds ignore.
+    final String releaseMain = _blocks(main, 'debug-overrides').fold(
+      _noComments(main),
+      (String rest, String block) => rest.replaceAll(block, ''),
+    );
+    expect(_certSrcs(releaseMain), <String>['system']);
   });
 
   test('media hosts are NOT pinned anywhere (system trust store)', () {
