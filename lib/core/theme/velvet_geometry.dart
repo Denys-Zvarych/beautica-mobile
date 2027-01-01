@@ -114,6 +114,30 @@ abstract final class VelvetSizes {
 /// Transcribed verbatim from
 /// `docs/signup-designs/VelvetTouchDesign/lib/theme/velvet_tokens.dart`.
 abstract final class VelvetShadows {
+  /// The client bar's raised «Пошук» disc (phase 752): a warm dark lift only —
+  /// its light edge is drawn inside (`NavRimPainter`).
+  static final List<BoxShadow> navFloating = <BoxShadow>[
+    BoxShadow(
+      color: BrandColors.text.withValues(alpha: 0.30),
+      offset: const Offset(0, 6),
+      blurRadius: 18,
+    ),
+    BoxShadow(
+      color: BrandColors.text.withValues(alpha: 0.22),
+      offset: const Offset(0, 1),
+      blurRadius: 4,
+    ),
+  ];
+
+  /// Lift of the selected capsule inside a bottom-nav pill (phase 752).
+  static final List<BoxShadow> navAccent = <BoxShadow>[
+    BoxShadow(
+      color: BrandColors.accentDeep.withValues(alpha: 0.38),
+      offset: const Offset(0, 3),
+      blurRadius: 7,
+    ),
+  ];
+
   /// Raised card — soft, wide.
   static const List<BoxShadow> extrudedCard = <BoxShadow>[
     BoxShadow(
@@ -192,14 +216,8 @@ abstract final class VelvetShadows {
   /// elevation reads proportional (not heavy) on an icon-only disc rather
   /// than a full-width CTA button.
   ///
-  /// Promoted here (2026-08-26) from a private `_discShadow` constant that
-  /// used to live only inside `client_bottom_nav.dart`'s
-  /// `_CenterSearchButton`. Two surfaces now consume this SAME token —
-  /// `_CenterSearchButton` (the elevated search disc) and
-  /// `beauty_timeline_section.dart`'s `_TimelineNode` medallion circles
-  /// (the "just make circles same as search button circle" product
-  /// decision) — so a future shadow tweak propagates to both identically
-  /// (REUSE-FIRST: one token, one fix, every consumer).
+  /// Once shared with the client bar's search disc; the disc is pale at rest
+  /// since phase 752 and uses [navFloating].
   static const List<BoxShadow> extrudedDiscAccent = <BoxShadow>[
     BoxShadow(color: Color(0xFF8C6A44), offset: Offset(5, 5), blurRadius: 11),
     BoxShadow(

@@ -37,11 +37,13 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'dart:ui' show Tristate;
 
 import 'package:dio/dio.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/month_calendar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../../helpers/calendar_columns.dart';
 import '../../../../helpers/pump_app.dart';
 
 /// Drives [masterId] from the DATE phase into the TIME phase directly
@@ -80,6 +82,8 @@ class _AlwaysWorkingCountingSlotRepository implements SlotRepository {
   int getMasterSlotsCallCount = 0;
   DateTime? lastSlotsDate;
   List<String>? lastServiceIds;
+  DateTime? lastWorkingDaysFrom;
+  DateTime? lastWorkingDaysTo;
 
   @override
   Future<List<WorkingDay>> getWorkingDays({
@@ -89,6 +93,8 @@ class _AlwaysWorkingCountingSlotRepository implements SlotRepository {
     List<String>? serviceIds,
     CancelToken? cancelToken,
   }) async {
+    lastWorkingDaysFrom = from;
+    lastWorkingDaysTo = to;
     final List<WorkingDay> days = <WorkingDay>[];
     for (
       DateTime d = from;
@@ -240,6 +246,35 @@ List<String> _renderedGroupLabels(WidgetTester tester) => tester
     .toList(growable: false);
 
 void main() {
+  group('MasterSchedulePage — weekday letters (phase 778 D8)', () {
+    for (final double width in <double>[360, 414]) {
+      testWidgets('${width.toInt()} dp: each over its day column', (
+        tester,
+      ) async {
+        tester.view.physicalSize = Size(width, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpApp(
+          const Scaffold(
+            body: MasterSchedulePage(
+              schedule: _kSchedule,
+              avatarGradient: <Color>[Color(0xFFB89A7A), Color(0xFF6A4A28)],
+            ),
+          ),
+          overrides: <Object>[
+            slotRepositoryProvider.overrideWith(
+              (_) => _AlwaysWorkingCountingSlotRepository(),
+            ),
+            clockProvider.overrideWithValue(() => _kClockInstant),
+          ],
+        );
+        await tester.pumpAndSettle();
+
+        expectWeekdayLettersOverColumns(tester);
+      });
+    }
+  });
+
   group('MasterSchedulePage — Kyiv-anchored "today" (mobile-qa, 2026-08-03, '
       'backlog :226)', () {
     testWidgets(
@@ -945,5 +980,106 @@ void main() {
         );
       },
     );
+  });
+
+  group('MasterSchedulePage — the booking horizon (phase 762 D3 / 763 D5)', () {
+    testWidgets('24 months ahead is reachable, then › is disabled; day 1 is '
+        'tappable, day 2 is past the horizon', (tester) async {
+      final _AlwaysWorkingCountingSlotRepository fake =
+          _AlwaysWorkingCountingSlotRepository();
+      await tester.pumpApp(
+        const Scaffold(
+          body: MasterSchedulePage(
+            schedule: _kSchedule,
+            avatarGradient: <Color>[Color(0xFFB89A7A), Color(0xFF6A4A28)],
+          ),
+        ),
+        overrides: <Object>[
+          slotRepositoryProvider.overrideWith((_) => fake),
+          clockProvider.overrideWithValue(() => _kClockInstant),
+        ],
+      );
+      await tester.pumpAndSettle();
+      final Finder next = find.byKey(const Key('booking-calendar-next-month'));
+      // A disabled chevron has no gesture at all.
+      bool enabled() => find
+          .descendant(of: next, matching: find.byType(GestureDetector))
+          .evaluate()
+          .isNotEmpty;
+      MonthCalendar calendar() => tester.widget<MonthCalendar>(
+        find.byKey(const Key('booking-month-calendar')),
+      );
+      Finder handler(int d) => find.descendant(
+        of: find.byKey(Key('booking-calendar-day-$d')),
+        matching: find.byType(GestureDetector),
+      );
+
+      // Kyiv today is 2 August 2026: the last bookable day is 1 August 2028.
+      for (int i = 0; i < 24; i++) {
+        expect(enabled(), isTrue, reason: 'step $i');
+        final DateTime month = calendar().visibleMonth;
+        expect(
+          fake.lastWorkingDaysTo,
+          DateTime(month.year, month.month + 1, 0),
+        );
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+      }
+      expect(calendar().visibleMonth, DateTime(2028, 8));
+      expect(enabled(), isFalse);
+      await tester.tap(next, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(calendar().visibleMonth, DateTime(2028, 8));
+
+      expect(fake.lastWorkingDaysFrom, DateTime(2028, 8, 1));
+      expect(fake.lastWorkingDaysTo, DateTime(2028, 8, 1));
+      expect(handler(1), findsOneWidget);
+      expect(handler(2), findsNothing);
+    });
+  });
+
+  group('MasterSchedulePage — opens on the searched month (phase 763)', () {
+    for (final (String name, DateTime? searched, DateTime expected)
+        in <(String, DateTime?, DateTime)>[
+          // future-date-ok: all relative to _kClockInstant (2 August 2026).
+          (
+            'a day two months ahead',
+            DateTime(2026, 10, 20),
+            DateTime(2026, 10),
+          ),
+          // future-date-ok: past relative to the pinned clock.
+          ('a past day', DateTime(2026, 5, 3), DateTime(2026, 8)),
+          // future-date-ok: past the pinned horizon.
+          ('a day past the horizon', DateTime(2029, 3, 1), DateTime(2028, 8)),
+          ('no day', null, DateTime(2026, 8)),
+        ]) {
+      testWidgets('$name → the right month, no day selected', (tester) async {
+        await tester.pumpApp(
+          Scaffold(
+            body: MasterSchedulePage(
+              schedule: _kSchedule,
+              avatarGradient: const <Color>[
+                Color(0xFFB89A7A),
+                Color(0xFF6A4A28),
+              ],
+              initialVisibleDate: searched,
+            ),
+          ),
+          overrides: <Object>[
+            slotRepositoryProvider.overrideWith(
+              (_) => _AlwaysWorkingCountingSlotRepository(),
+            ),
+            clockProvider.overrideWithValue(() => _kClockInstant),
+          ],
+        );
+        await tester.pumpAndSettle();
+
+        final MonthCalendar calendar = tester.widget<MonthCalendar>(
+          find.byKey(const Key('booking-month-calendar')),
+        );
+        expect(calendar.visibleMonth, expected);
+        expect(calendar.selected, isNull);
+      });
+    }
   });
 }

@@ -153,7 +153,7 @@ void main() {
     final Text avg = tester.widget<Text>(
       find.byKey(const Key('master-review-summary-average')),
     );
-    expect(avg.data, '4.0', reason: 'the summary average must bind from data');
+    expect(avg.data, '4,0', reason: 'the summary average must bind from data');
 
     // ── serviceName end-to-end: present / null / empty-string ────────────
     final Finder mr1Card = find.byKey(const Key('master-review-mr-1'));

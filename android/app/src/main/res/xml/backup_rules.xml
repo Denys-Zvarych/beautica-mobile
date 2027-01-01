@@ -12,6 +12,13 @@
          image BYTES live in getTemporaryDirectory() (cache dir), already excluded from
          auto-backup by default, so only this metadata DB needs an explicit rule. -->
     <exclude domain="file" path="beauticaImages.db"/>
+    <exclude domain="file" path="beauticaImages.db-journal"/>
+    <exclude domain="file" path="beauticaImages.db-wal"/>
+    <exclude domain="file" path="beauticaImages.db-shm"/>
+    <exclude domain="file" path="beauticaNoteImages.db"/>
+    <exclude domain="file" path="beauticaNoteImages.db-journal"/>
+    <exclude domain="file" path="beauticaNoteImages.db-wal"/>
+    <exclude domain="file" path="beauticaNoteImages.db-shm"/>
     <!-- Phase 066 audit M1: defence in depth for Firebase registration state.
          Firebase Installations 19.x writes PersistedInstallation.<key>.json to
          getNoBackupFilesDir(), which is never backed up. Firebase Messaging also

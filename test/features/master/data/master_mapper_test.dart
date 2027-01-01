@@ -162,4 +162,68 @@ void main() {
       expect(master.cityHromadaName, isNull);
     });
   });
+
+  group('MasterMapper.fromDto — affiliated salon', () {
+    MasterDetailResponse buildDto({String? salonId, bool withSalon = true}) {
+      final b = MasterDetailResponseBuilder()
+        ..masterId = 'master-1'
+        ..reviewCount = 0
+        ..masterType = MasterDetailResponseMasterTypeEnum.SALON_MASTER;
+      if (withSalon) {
+        b.salon
+          ..id = salonId
+          ..cityId = 'city-1'
+          ..oblastId = 'oblast-1'
+          ..name = 'Velvet'
+          ..street = 'вул. Хрещатик'
+          ..buildingNo = '22';
+      }
+      return b.build();
+    }
+
+    test('carries the nested salon name and address', () {
+      final master = MasterMapper.fromDto(buildDto(salonId: 'salon-1'));
+
+      expect(master.salonId, 'salon-1');
+      expect(master.salon?.name, 'Velvet');
+      expect(master.salon?.street, 'вул. Хрещатик');
+      expect(master.salon?.buildingNo, '22');
+    });
+
+    test('salon is null when the response has none', () {
+      expect(MasterMapper.fromDto(buildDto(withSalon: false)).salon, isNull);
+    });
+
+    test('a nested salon without an id does not fail the master', () {
+      final master = MasterMapper.fromDto(buildDto());
+
+      expect(master.id, 'master-1');
+      expect(master.salon, isNull);
+    });
+  });
+
+  group('MasterMapper.fromPublicDto — display name sanitising', () {
+    final MasterDetailResponse dto =
+        (MasterDetailResponseBuilder()
+              ..masterId = 'master-1'
+              ..firstName = '\u202EOla\u200B'
+              ..lastName = '\u200B'
+              ..masterType =
+                  MasterDetailResponseMasterTypeEnum.INDEPENDENT_MASTER)
+            .build();
+
+    test('strips bidi and zero-width characters from the public name', () {
+      final master = MasterMapper.fromPublicDto(dto);
+
+      expect(master.firstName, 'Ola');
+      expect(master.lastName, isEmpty);
+    });
+
+    test('leaves the own-profile name exactly as the server sent it', () {
+      final master = MasterMapper.fromDto(dto);
+
+      expect(master.firstName, '\u202EOla\u200B');
+      expect(master.lastName, '\u200B');
+    });
+  });
 }

@@ -48,6 +48,9 @@ Future<T?> showLocalityPickerSheet<T>({
   required String titleLabel,
   required VoidCallback onRetry,
 }) {
+  // Phase 778 D9: a field focused before the sheet must not get the keyboard
+  // back when it closes.
+  FocusManager.instance.primaryFocus?.unfocus();
   return showModalBottomSheetOnce<T>(
     context: context,
     isScrollControlled: true,

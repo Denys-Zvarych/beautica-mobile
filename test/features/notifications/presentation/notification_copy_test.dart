@@ -1142,6 +1142,48 @@ void main() {
     });
   });
 
+  group('the year of another year (phase 778 D1)', () {
+    // 10:00 Kyiv on Tuesday 9 March 2027.
+    final DateTime visit = DateTime.utc(2027, 3, 9, 8);
+
+    test('startsAtLabel carries it only outside the current year', () {
+      expect(
+        NotificationCopy.startsAtLabel(visit, today: DateTime(2026, 12, 31)),
+        'вт, 9 березня 2027, 10:00',
+      );
+      expect(
+        NotificationCopy.startsAtLabel(visit, today: DateTime(2027, 1, 1)),
+        'вт, 9 березня, 10:00',
+      );
+    });
+
+    test('a booking body and a reminder body carry it too', () {
+      final AppLocalizationsUk uk = AppLocalizationsUk();
+      AppNotification row(AppNotificationType type) => AppNotification(
+        id: '00000000-0000-4000-8000-000000000778',
+        type: type,
+        createdAt: DateTime.utc(2026, 12, 30),
+        read: false,
+        target: const NotificationTarget.none(),
+        params: NotificationParams(
+          counterpartName: 'Олена',
+          serviceName: 'Манікюр',
+          serviceCount: 1,
+          startsAt: visit,
+        ),
+      );
+      for (final AppNotificationType type in <AppNotificationType>[
+        AppNotificationType.bookingCreated,
+        AppNotificationType.bookingReminder,
+      ]) {
+        String body(DateTime today) =>
+            NotificationCopy.body(uk, row(type), isClient: true, today: today)!;
+        expect(body(DateTime(2026, 12, 31)), contains('9 березня 2027'));
+        expect(body(DateTime(2027, 1, 1)), isNot(contains('2027')));
+      }
+    });
+  });
+
   // Phase 497 — BOOKING_REMINDER: «Ваш візит {день} о {час}», the day word is
   // computed at render time against the viewer's Kyiv «today» (D2).
   group('booking reminder (phase 497)', () {

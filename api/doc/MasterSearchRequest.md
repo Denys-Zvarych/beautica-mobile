@@ -18,6 +18,8 @@ Name | Type | Description | Notes
 **page** | **int** |  | [optional] 
 **size** | **int** |  | [optional] 
 **serviceTypeSlugs** | **BuiltList&lt;String&gt;** |  | [optional] 
+**dateFrom** | [**Date**](Date.md) | First Kyiv day, yyyy-MM-dd; needs dateTo | [optional] 
+**dateTo** | [**Date**](Date.md) | Last Kyiv day (inclusive), yyyy-MM-dd | [optional] 
 **priceRangeValid** | **bool** |  | [optional] 
 **withinResultWindow** | **bool** |  | [optional] 
 

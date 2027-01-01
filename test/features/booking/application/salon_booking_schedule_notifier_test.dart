@@ -14,6 +14,10 @@ import 'package:beautica_mobile/features/booking/application/salon_booking_sched
 import 'package:beautica_mobile/features/booking/data/booking_providers.dart';
 import 'package:beautica_mobile/features/booking/data/slot_repository.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_slot.dart';
+import 'package:beautica_mobile/features/booking/domain/salon_booking_confirm_args.dart';
+import 'package:beautica_mobile/features/booking/domain/salon_master_schedule.dart';
+import 'package:beautica_mobile/features/master/domain/master.dart';
+import 'package:beautica_mobile/features/salon/domain/salon_service_catalog.dart';
 import 'package:beautica_mobile/features/booking/domain/salon_master_day_slots_query.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -114,6 +118,73 @@ void main() {
       final container = makeContainer();
       final state = container.read(salonBookingScheduleProvider);
       expect(state.entries, isEmpty);
+    });
+
+    test('booked survives selectDate, clearDate, selectSlot, clearSlot, '
+        'enterTimePhase and grows with a later run (phase 780)', () {
+      final container = makeContainer();
+      container.listen(salonBookingScheduleProvider, (_, _) {});
+      final notifier = container.read(salonBookingScheduleProvider.notifier);
+      final DateTime at = futureBookingStart();
+      SalonBookingAppointment appt(String id) => SalonBookingAppointment(
+        schedule: SalonMasterSchedule(
+          masterId: id,
+          firstName: 'a',
+          lastName: 'b',
+          type: MasterType.salonMaster,
+          services: const <SalonCatalogService>[],
+          orderedMasterServiceIds: <String>['assign-$id'],
+        ),
+        startAt: at,
+        idempotencyKey: 'key-$id',
+      );
+      Iterable<String> booked() =>
+          container.read(salonBookingScheduleProvider).booked.keys;
+
+      notifier.setBooked(<String, SalonBookingAppointment>{'m1': appt('m1')});
+      expect(booked(), <String>['m1']);
+      notifier.selectDate('m2', at);
+      notifier.enterTimePhase('m2');
+      notifier.selectSlot(
+        'm2',
+        BookingSlot(
+          startAt: at,
+          endAt: at.add(const Duration(hours: 1)),
+          available: true,
+        ),
+      );
+      notifier.clearSlot('m2');
+      notifier.clearDate('m2');
+      expect(booked(), <String>['m1']);
+      notifier.setBooked(<String, SalonBookingAppointment>{'m2': appt('m2')});
+      expect(booked(), <String>['m1', 'm2']);
+    });
+
+    test('clearSlot keeps the day and the time view, other masters stay '
+        'untouched (phase 780)', () {
+      final container = makeContainer();
+      container.listen(salonBookingScheduleProvider, (_, _) {});
+      final notifier = container.read(salonBookingScheduleProvider.notifier);
+      // future-date-ok: opaque fixture instant, never compared to now.
+      final DateTime at = DateTime.utc(2027, 3, 9, 13);
+      final BookingSlot slot = BookingSlot(
+        startAt: at,
+        endAt: at.add(const Duration(hours: 1)),
+        available: true,
+      );
+      for (final String id in <String>['m1', 'm2']) {
+        notifier.selectDate(id, at);
+        notifier.enterTimePhase(id);
+        notifier.selectSlot(id, slot);
+      }
+
+      notifier.clearSlot('m2');
+
+      final state = container.read(salonBookingScheduleProvider);
+      expect(state.entryFor('m2').slot, isNull);
+      expect(state.entryFor('m2').date, DateTime(2027, 3, 9));
+      expect(state.entryFor('m2').viewingTime, isTrue);
+      expect(state.entryFor('m1').slot, slot);
     });
 
     test('selectDate sets the date (date-only) and leaves any slot unset', () {

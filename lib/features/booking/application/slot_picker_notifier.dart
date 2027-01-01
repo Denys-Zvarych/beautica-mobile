@@ -69,6 +69,9 @@ class SlotPicker extends _$SlotPicker {
   /// used to be guarded against; the REQUEST itself now gets cancelled too.
   CancelToken? _activeCancelToken;
 
+  /// What the last [loadSlots] asked for, so [reload] can ask again.
+  ({String masterId, List<String> serviceIds})? _lastRequest;
+
   @override
   SlotPickerState build() {
     ref.onDispose(() => _activeCancelToken?.cancel());
@@ -87,6 +90,7 @@ class SlotPicker extends _$SlotPicker {
     _activeCancelToken?.cancel();
     final CancelToken cancelToken = CancelToken();
     _activeCancelToken = cancelToken;
+    _lastRequest = (masterId: masterId, serviceIds: serviceIds);
 
     state = state.copyWith(
       selectedDate: date,
@@ -110,6 +114,19 @@ class SlotPicker extends _$SlotPicker {
     // while this fetch was in flight (rapid re-tapping different days).
     if (state.selectedDate != date) return;
     state = state.copyWith(slots: result);
+  }
+
+  /// Fetches the chosen day again, clearing the pick (phase 780: the server
+  /// refused that time). Does nothing before a day was loaded.
+  Future<void> reload() async {
+    final ({String masterId, List<String> serviceIds})? last = _lastRequest;
+    final DateTime? date = state.selectedDate;
+    if (last == null || date == null) return;
+    await loadSlots(
+      masterId: last.masterId,
+      serviceIds: last.serviceIds,
+      date: date,
+    );
   }
 
   /// Selects [slot] as the client's chosen appointment time.

@@ -34,6 +34,7 @@ import '../../../home/application/client_edit_profile_notifier.dart';
 import '../../../location/domain/city_district.dart';
 import '../../../location/domain/settlement.dart';
 import '../../../location/state/location_providers.dart';
+import '../../../../shared/formatters/api_date.dart' show dateOnly;
 import '../../domain/search_filters.dart';
 import '../../domain/search_suggestion.dart';
 
@@ -45,6 +46,21 @@ const double kSearchPriceCeiling = 20000;
 
 /// The price slider's discrete step count (0 → 20000 in 500-₴ increments).
 const int kSearchPriceDivisions = 40;
+
+/// What a pair of price limits means: a pair in the wrong order is swapped
+/// (phase 778 D11: 1000 and 150 are «150 to 1000»), then `min <= 0` and
+/// `max >= kSearchPriceCeiling` mean no limit.
+({double? min, double? max}) normalizedPriceRange(double? min, double? max) {
+  final bool inverted = min != null && max != null && min > max;
+  final double? low = inverted ? max : min;
+  final double? high = inverted ? min : max;
+  return (
+    min: low == null || low <= 0 ? null : low.clamp(0.0, kSearchPriceCeiling),
+    max: high == null || high >= kSearchPriceCeiling
+        ? null
+        : high.clamp(0.0, kSearchPriceCeiling),
+  );
+}
 
 /// Human-readable display labels for the current [SearchFilters] selection.
 ///
@@ -663,6 +679,86 @@ class SearchFiltersController extends _$SearchFiltersController {
     return SearchQueryOutcome.applied;
   }
 
+  // ---------------------------------------------------------------------------
+  // Phase 761 — changes made from the results header.
+  // ---------------------------------------------------------------------------
+
+  /// Text typed on the results page but not searched yet: only the draft moves
+  /// (it drives the suggestions and the filters screen's box); [state] keeps the
+  /// applied query until a submit (D4).
+  void editQueryDraft(String raw) => ref
+      .read(searchQueryDraftControllerProvider.notifier)
+      .setDraft(_normalizeQuery(raw));
+
+  /// Puts [searched] back into the draft when the results page is left with a
+  /// text too short to search (phase 778 D10). Only while the draft is still
+  /// [typed]: a sign-out in the same step has emptied it, and nothing of the
+  /// old account may come back.
+  void revertQueryDraft({required String typed, required String searched}) {
+    if (!ref.mounted) return;
+    if (ref.read(searchQueryDraftControllerProvider) != typed) return;
+    editQueryDraft(searched);
+  }
+
+  /// Applies an unsubmitted draft when the results page is left, so the filters
+  /// screen never shows one term and searches another.
+  void commitQueryDraft() {
+    if (!ref.mounted) return;
+    setQuery(ref.read(searchQueryDraftControllerProvider));
+  }
+
+  /// Removing the category takes its services along, as the filters screen does.
+  void removeCategory() => _clearCategorySelection();
+
+  /// Writes a whole place (ids and labels) picked on the results page; all null
+  /// searches everywhere. Same funnel as the filters screen's pickers.
+  void applyPlace({
+    String? cityId,
+    String? cityName,
+    Settlement? citySettlement,
+    bool cityHasDistricts = false,
+    String? districtId,
+    String? districtName,
+  }) {
+    selectSettlement(cityId: cityId);
+    if (districtId != null) selectDistrict(districtId: districtId);
+    ref
+        .read(searchFilterLabelsControllerProvider.notifier)
+        .setLocality(
+          cityName: cityName,
+          citySettlement: citySettlement,
+          cityHasDistricts: cityHasDistricts,
+          districtName: districtName,
+        );
+  }
+
+  // ── Phase 762 «Коли?» ────────────────────────────────────────────────────
+
+  /// Chooses the days [from]…[to] (Kyiv date tokens; one day when equal).
+  void setDates(DateTime from, DateTime to) {
+    state = state.copyWith(dateFrom: dateOnly(from), dateTo: dateOnly(to));
+  }
+
+  void clearDates() {
+    state = state.copyWith(dateFrom: null, dateTo: null);
+  }
+
+  /// D7 — removes a past period and moves a begun one to [today].
+  void normalizeDates(DateTime today) {
+    final SearchFilters next = state.withDatesFrom(today);
+    if (next != state) state = next;
+  }
+
+  /// D7 — the server refused [from]…[to]. Drops them and announces it on
+  /// [searchDateExpiredProvider]; `false` when other days are chosen by now.
+  /// No "only once" guard (D13): the search left behind has no date.
+  bool dropRejectedDates(DateTime from, DateTime to) {
+    if (state.dateFrom != from || state.dateTo != to) return false;
+    clearDates();
+    ref.read(searchDateExpiredProvider.notifier).raise();
+    return true;
+  }
+
   /// Sets the result ordering. Re-keys the results provider on the results
   /// screen so a fresh page-0 fetch runs with the new `sort`.
   void setSort(SearchSort sort) {
@@ -763,27 +859,16 @@ class SearchFiltersController extends _$SearchFiltersController {
     state = state.copyWith(minPrice: nextMin, maxPrice: nextMax);
   }
 
-  /// Sets both price bounds atomically from a single range-slider drag.
-  ///
-  /// Applies the same clear/clamp semantics as [setMinPrice] / [setMaxPrice]
-  /// (min `<= 0` → cleared, max `>= kSearchPriceCeiling` → cleared) and enforces
-  /// `min <= max` in one pass so a drag can never momentarily emit an inverted
-  /// pair. When both resolve to finite values with `min > max`, they are
-  /// coalesced to the lower of the two.
+  /// Sets both price bounds atomically (a slider drag, or the two price
+  /// fields), by the rules of [normalizedPriceRange].
   void setPriceRange({double? min, double? max}) {
-    double? nextMin = (min == null || min <= 0)
-        ? null
-        : min.clamp(0.0, kSearchPriceCeiling);
-    double? nextMax = (max == null || max >= kSearchPriceCeiling)
-        ? null
-        : max.clamp(0.0, kSearchPriceCeiling);
+    final ({double? min, double? max}) range = normalizedPriceRange(min, max);
+    state = state.copyWith(minPrice: range.min, maxPrice: range.max);
+  }
 
-    if (nextMin != null && nextMax != null && nextMin > nextMax) {
-      // Inverted finite pair — collapse to the lower value.
-      nextMin = nextMax;
-    }
-
-    state = state.copyWith(minPrice: nextMin, maxPrice: nextMax);
+  /// Sets the rating floor (one of [kSearchRatingFloors]); null = any rating.
+  void setMinRating(double? floor) {
+    state = state.copyWith(minRating: floor);
   }
 
   /// Clears every filter back to an empty [SearchFilters].
@@ -841,6 +926,8 @@ class SearchFiltersController extends _$SearchFiltersController {
       minPrice: null,
       maxPrice: null,
       sort: SearchSort.ratingDesc,
+      dateFrom: null,
+      dateTo: null,
       // cityId / districtId intentionally omitted → preserved.
     );
     // The typed term goes with the applied one: «Скинути фільтри» must leave the
@@ -912,6 +999,16 @@ class SearchFiltersController extends _$SearchFiltersController {
   }
 }
 
+/// Phase 762 (D7) — counts the chosen dates the server refused as past; the
+/// results screen says «Обраний день уже минув» on each step.
+@Riverpod(keepAlive: true)
+class SearchDateExpired extends _$SearchDateExpired {
+  @override
+  int build() => 0;
+
+  void raise() => state++;
+}
+
 /// Second-level service selection for the Variant A category → service flow.
 ///
 /// The redesign introduces a SERVICE selection (the chips inside a category's
@@ -969,3 +1066,13 @@ class SearchServiceSelectionController
   /// Clears the selected services (paired with a category change / reset).
   void clear() => state = const <String>{};
 }
+
+/// Phase 761 — the filter set a search runs with: the controller's filters plus
+/// the second-level service selection. Derived, so several writes made in one
+/// step reach a listener as ONE change.
+@riverpod
+SearchFilters composedSearchFilters(Ref ref) => ref
+    .watch(searchFiltersControllerProvider)
+    .copyWith(
+      serviceTypeSlugs: ref.watch(searchServiceSelectionControllerProvider),
+    );

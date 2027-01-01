@@ -20,7 +20,7 @@
 //   directly through the shared authenticated [Dio] with an explicit FLAT
 //   `Map<String, dynamic>`. The response is still deserialized through the same
 //   generated `standardSerializers`, so parsing into the domain models is
-//   unchanged. See [_toMasterQuery] / [_toSalonQuery] for the flat mapping.
+//   unchanged. See [_toQuery] for the flat mapping.
 //
 // All DioExceptions are mapped to typed [Failure] subclasses via the SAME
 // pattern as `service_repository.dart` (400/422 → ValidationFailure, 404 →
@@ -36,6 +36,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/network/error_mapper_interceptor.dart'
+    show mapDioError;
+import 'package:beautica_mobile/shared/formatters/api_date.dart';
 
 import '../domain/master_search_item.dart';
 import '../domain/salon_search_item.dart';
@@ -72,10 +75,9 @@ abstract interface class SearchRepository {
 
   /// Searches salons matching [filters].
   ///
-  /// Wraps `GET /api/v1/search/salons`. Forwards location, category, the
-  /// free-text `q`, the `sort` ordering, and the `minPrice`/`maxPrice` band.
-  /// The salon endpoint carries no rating filter, so [SearchFilters.minRating]
-  /// is not forwarded here.
+  /// Wraps `GET /api/v1/search/salons`. Forwards the same filters as
+  /// [searchMasters], [SearchFilters.minRating] included (phase 761 D15; an
+  /// older server ignores it for salons).
   ///
   /// [cancelToken] behaves exactly as on [searchMasters].
   Future<SearchPage<SalonSearchItem>> searchSalons({
@@ -127,7 +129,7 @@ final class HttpSearchRepository implements SearchRepository {
     try {
       final res = await _dio.get<Object>(
         _mastersPath,
-        queryParameters: _toMasterQuery(filters, page: page, size: size),
+        queryParameters: _toQuery(filters, page: page, size: size),
         cancelToken: cancelToken,
       );
       final envelope = _deserialize<ApiResponsePageResponseMasterSearchResult>(
@@ -141,7 +143,9 @@ final class HttpSearchRepository implements SearchRepository {
           const [];
       return SearchPage<MasterSearchItem>(
         items: items,
-        page: body?.page ?? page,
+        // The REQUESTED index, never the echoed one: a server stuck on one
+        // index would keep `hasMore` true for ever.
+        page: page,
         totalPages: body?.totalPages ?? 0,
         // Backend PageResponse always sends totalElements; the fallback is
         // defensive. Use 0 (honest "unknown/empty") rather than items.length,
@@ -159,7 +163,7 @@ final class HttpSearchRepository implements SearchRepository {
           stackTrace: st,
         );
       }
-      throw _mapDioException(e);
+      throw _mapDioException(e, dated: filters.dateFrom != null);
     }
   }
 
@@ -173,7 +177,7 @@ final class HttpSearchRepository implements SearchRepository {
     try {
       final res = await _dio.get<Object>(
         _salonsPath,
-        queryParameters: _toSalonQuery(filters, page: page, size: size),
+        queryParameters: _toQuery(filters, page: page, size: size),
         cancelToken: cancelToken,
       );
       final envelope = _deserialize<ApiResponsePageResponseSalonSearchResult>(
@@ -187,7 +191,9 @@ final class HttpSearchRepository implements SearchRepository {
           const [];
       return SearchPage<SalonSearchItem>(
         items: items,
-        page: body?.page ?? page,
+        // The REQUESTED index, never the echoed one: a server stuck on one
+        // index would keep `hasMore` true for ever.
+        page: page,
         totalPages: body?.totalPages ?? 0,
         // Backend PageResponse always sends totalElements; the fallback is
         // defensive. Use 0 (honest "unknown/empty") rather than items.length,
@@ -205,7 +211,7 @@ final class HttpSearchRepository implements SearchRepository {
           stackTrace: st,
         );
       }
-      throw _mapDioException(e);
+      throw _mapDioException(e, dated: filters.dateFrom != null);
     }
   }
 
@@ -272,12 +278,13 @@ final class HttpSearchRepository implements SearchRepository {
     q['serviceTypeSlugs'] = slugs.toList(growable: false)..sort();
   }
 
-  /// Builds the FLAT `@ModelAttribute`-bindable query map for the masters
-  /// endpoint. Keys mirror the backend `MasterSearchRequest` record field names
+  /// Builds the FLAT `@ModelAttribute`-bindable query map of BOTH
+  /// endpoints (phase 761 D15). Keys mirror the backend `MasterSearchRequest` /
+  /// `SalonSearchRequest` record field names
   /// (`q`, `category`, `location.cityId`, `location.districtId`, `sort`,
   /// `minPrice`, `maxPrice`, `minRating`, `page`, `size`). Null/blank filter
   /// fields are omitted entirely so the backend treats them as "no constraint".
-  static Map<String, dynamic> _toMasterQuery(
+  static Map<String, dynamic> _toQuery(
     SearchFilters f, {
     required int page,
     required int size,
@@ -298,31 +305,13 @@ final class HttpSearchRepository implements SearchRepository {
     if (f.minPrice != null) q['minPrice'] = f.minPrice.toString();
     if (f.maxPrice != null) q['maxPrice'] = f.maxPrice.toString();
     if (f.minRating != null) q['minRating'] = f.minRating.toString();
-    return q;
-  }
-
-  /// Builds the FLAT `@ModelAttribute`-bindable query map for the salons
-  /// endpoint. Mirrors [_toMasterQuery] minus `minRating` — the backend
-  /// `SalonSearchRequest` record has no rating filter, so
-  /// [SearchFilters.minRating] is intentionally not forwarded.
-  static Map<String, dynamic> _toSalonQuery(
-    SearchFilters f, {
-    required int page,
-    required int size,
-  }) {
-    final category = f.categoryKey;
-    final query = _normalizeQuery(f.query);
-    final q = <String, dynamic>{
-      'page': page,
-      'size': size,
-      'sort': f.sort.wireValue,
-    };
-    _addLocation(q, f);
-    _addServiceTypeSlugs(q, f);
-    if (query != null) q['q'] = query;
-    if (category != null && category.isNotEmpty) q['category'] = category;
-    if (f.minPrice != null) q['minPrice'] = f.minPrice.toString();
-    if (f.maxPrice != null) q['maxPrice'] = f.maxPrice.toString();
+    // Phase 762 (D4) — both or neither, built from the date parts.
+    final DateTime? from = f.dateFrom;
+    final DateTime? to = f.dateTo;
+    if (from != null && to != null) {
+      q['dateFrom'] = toApiDate(from);
+      q['dateTo'] = toApiDate(to);
+    }
     return q;
   }
 
@@ -332,9 +321,25 @@ final class HttpSearchRepository implements SearchRepository {
   /// [Failure] is preferred; otherwise the Dio type + HTTP status select the
   /// subtype. `badCertificate` is handled deliberately (not collapsed silently)
   /// as a [ServerFailure], same as the other repositories.
-  Failure _mapDioException(DioException e) {
-    if (e.error is Failure) return e.error as Failure;
+  ///
+  /// Phase 762 (D11): a 503 on a [dated] search is [SearchBusyFailure] with the
+  /// server's `Retry-After`, ahead of the attached failure. A 400 keeps the
+  /// field names of its `errors` either way (D7).
+  Failure _mapDioException(DioException e, {required bool dated}) {
     final statusCode = e.response?.statusCode;
+    if (dated && statusCode == 503) {
+      // The list, not `value()`, which throws on a header sent twice.
+      final List<String>? retryAfter = e.response?.headers['retry-after'];
+      return SearchBusyFailure(
+        retryAfterSeconds: int.tryParse(
+          retryAfter == null || retryAfter.isEmpty
+              ? ''
+              : retryAfter.first.trim(),
+        ),
+        cause: e,
+      );
+    }
+    if (e.error is Failure) return e.error as Failure;
     switch (e.type) {
       case DioExceptionType.connectionError:
       case DioExceptionType.connectionTimeout:
@@ -343,7 +348,7 @@ final class HttpSearchRepository implements SearchRepository {
         return NetworkFailure(cause: e);
       case DioExceptionType.badResponse:
         if (statusCode == 400 || statusCode == 422) {
-          return ValidationFailure(fieldErrors: const {}, cause: e);
+          return mapDioError(e);
         }
         if (statusCode == 404) return NotFoundFailure(cause: e);
         return ServerFailure(statusCode: statusCode, cause: e);

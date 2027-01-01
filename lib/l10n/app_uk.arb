@@ -110,7 +110,7 @@
   "@errSessionIncomplete": {
     "description": "Error message shown when the signed-in session is authenticated but missing a field the screen needs to continue (SessionIncompleteFailure) \u2014 e.g. a SALON_ADMIN whose salonId never reached the session. Always paired with a retry that re-fetches GET /users/me."
   },
-  "errConflict": "Цей час уже зайнято. Оберіть інший.",
+  "errConflict": "Цей час уже недоступний. Оберіть інший.",
   "@errConflict": {
     "description": "Error message shown when a booking create/reschedule returns HTTP 409 because the requested slot is no longer available (ConflictFailure)."
   },
@@ -3921,6 +3921,7 @@
   "@searchFieldHint": {
     "description": "Placeholder text in the free-text search field on the Пошук screen."
   },
+  "searchResultsFieldHint": "Майстер або послуга",
   "searchQueryMinLengthHint": "Введіть щонайменше 3 символи",
   "@searchQueryMinLengthHint": {
     "description": "The backend's own envelope message for a below-minimum `q`. Copy must match the backend's envelope message exactly — do NOT reword it to match the client-side error line (that is searchQueryMinLengthError). Retained for surfaces that echo the server message verbatim."
@@ -3961,14 +3962,6 @@
   "@searchDistrictPlaceholder": {
     "description": "Placeholder shown in the district-select row before a district is chosen; signals the field is optional."
   },
-  "searchDistrictDisabledHint": "Спочатку оберіть місто",
-  "@searchDistrictDisabledHint": {
-    "description": "Helper line under the disabled district row prompting the user to pick a city first."
-  },
-  "searchDistrictNoneHint": "У цьому місті немає районів",
-  "@searchDistrictNoneHint": {
-    "description": "Helper line under the disabled district row when the chosen city has no districts."
-  },
   "searchServiceTypeLabel": "Вид послуги",
   "@searchServiceTypeLabel": {
     "description": "Label above the service-type tile grid on the Пошук screen."
@@ -3994,6 +3987,30 @@
       "count": {
         "type": "int",
         "example": "2"
+      }
+    }
+  },
+  "searchServicesPlaceholder": "Оберіть послуги",
+  "@searchServicesPlaceholder": {
+    "description": "Services row of the search filter page with none chosen."
+  },
+  "searchServicesMultiHint": "Можна обрати кілька",
+  "@searchServicesMultiHint": {
+    "description": "Subtitle of the services sheet."
+  },
+  "searchServicesDone": "Готово",
+  "@searchServicesDone": {
+    "description": "Button that closes the services sheet."
+  },
+  "searchServicesSelectedNames": "Обрано {count}: {names}",
+  "@searchServicesSelectedNames": {
+    "description": "Services row with two or more services chosen.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
       }
     }
   },
@@ -4036,14 +4053,6 @@
   "searchPriceAny": "будь-яка",
   "@searchPriceAny": {
     "description": "Price readout when the slider is at the ceiling — no upper price bound."
-  },
-  "searchPriceMin": "0 ₴",
-  "@searchPriceMin": {
-    "description": "Left end label under the price slider (minimum)."
-  },
-  "searchPriceMax": "20000+ ₴",
-  "@searchPriceMax": {
-    "description": "Right end label under the price slider (ceiling and above)."
   },
   "searchPriceFrom": "від {price} ₴",
   "@searchPriceFrom": {
@@ -4097,13 +4106,42 @@
   "@searchClearFilters": {
     "description": "Secondary reset action on the Пошук screen — clears category, service, price and query filters back to the prefilled baseline while keeping the location prefilled from the client's saved profile. Shown only when at least one clearable filter is active."
   },
-  "searchResultsTitle": "Результати",
-  "@searchResultsTitle": {
-    "description": "App-bar title of the discovery results screen."
-  },
   "searchResultsComingSoon": "Список майстрів з'явиться тут найближчим часом.",
   "@searchResultsComingSoon": {
     "description": "Placeholder copy on the discovery results screen until the real paged list ships."
+  },
+  "searchResultsPlacePlaceholder": "Де?",
+  "@searchResultsPlacePlaceholder": {
+    "description": "Phase 761 — empty place field in the results header."
+  },
+  "searchResultsDatePlaceholder": "Коли?",
+  "@searchResultsDatePlaceholder": {
+    "description": "Phase 761 — empty date field in the results header."
+  },
+  "searchSortShortRatingDesc": "За рейтингом",
+  "@searchSortShortRatingDesc": {
+    "description": "Phase 761 D16 — short sort name on the results sort pill."
+  },
+  "searchSortShortPriceAsc": "Дешевші",
+  "@searchSortShortPriceAsc": {
+    "description": "Phase 761 D16 — short sort name on the results sort pill."
+  },
+  "searchSortShortPriceDesc": "Дорожчі",
+  "@searchSortShortPriceDesc": {
+    "description": "Phase 761 D16 — short sort name on the results sort pill."
+  },
+  "searchSortShortReviewsDesc": "За відгуками",
+  "@searchSortShortReviewsDesc": {
+    "description": "Phase 761 D16 — short sort name on the results sort pill."
+  },
+  "searchResultsFound": "{count, plural, one{Знайдено {count} результат} few{Знайдено {count} результати} many{Знайдено {count} результатів} other{Знайдено {count} результатів}}",
+  "@searchResultsFound": {
+    "description": "Phase 761 D12 — how many masters and salons the search found, above the first card.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "searchResultsBack": "Назад",
   "@searchResultsBack": {
@@ -4129,6 +4167,84 @@
   "searchResultsEditFilters": "Змінити фільтри",
   "@searchResultsEditFilters": {
     "description": "Button on the empty results state that re-opens the search filter controls."
+  },
+  "searchDateEmptyHint": "Оберіть день або період",
+  "@searchDateEmptyHint": {
+    "description": "Hint under the title of the search date sheet while nothing is chosen."
+  },
+  "searchDateApply": "Застосувати",
+  "@searchDateApply": {
+    "description": "Confirm button of the search date sheet."
+  },
+  "searchDateReset": "Скинути",
+  "@searchDateReset": {
+    "description": "Clear button of the search date sheet."
+  },
+  "searchResultsEmptyDay": "На цей день нікого не знайшли. Спробуйте інший день або змініть запит",
+  "@searchResultsEmptyDay": {
+    "description": "Empty search results with one day chosen."
+  },
+  "searchResultsEmptyPeriod": "На ці дні нікого не знайшли. Спробуйте інші дні або змініть запит",
+  "@searchResultsEmptyPeriod": {
+    "description": "Empty search results with a period chosen."
+  },
+  "searchResultsRemoveDate": "Прибрати дату",
+  "@searchResultsRemoveDate": {
+    "description": "Main button of the empty results state with a date chosen."
+  },
+  "searchRatingLabel": "Рейтинг",
+  "@searchRatingLabel": {
+    "description": "Title of the rating section on the search filter page."
+  },
+  "searchRatingAny": "Будь-який",
+  "@searchRatingAny": {
+    "description": "Rating choice that sets no floor."
+  },
+  "searchRatingFrom": "від {rating}",
+  "@searchRatingFrom": {
+    "description": "Rating floor choice on the filter page; rating is a formatted number.",
+    "placeholders": {
+      "rating": {
+        "type": "String"
+      }
+    }
+  },
+  "searchRatingChip": "Рейтинг від {rating}",
+  "@searchRatingChip": {
+    "description": "Clearable rating chip in the results header; rating is a formatted number.",
+    "placeholders": {
+      "rating": {
+        "type": "String"
+      }
+    }
+  },
+  "searchResultsEmptyRating": "Нові майстри та салони ще не мають відгуків. Спробуйте без рейтингу",
+  "@searchResultsEmptyRating": {
+    "description": "Empty search results with a rating chosen and no date."
+  },
+  "searchResultsEmptyRatingDay": "Спробуйте без рейтингу або інший день",
+  "@searchResultsEmptyRatingDay": {
+    "description": "Empty search results with a rating and one day chosen."
+  },
+  "searchResultsEmptyRatingPeriod": "Спробуйте без рейтингу або інші дні",
+  "@searchResultsEmptyRatingPeriod": {
+    "description": "Empty search results with a rating and a period chosen."
+  },
+  "searchResultsRemoveRating": "Прибрати рейтинг",
+  "@searchResultsRemoveRating": {
+    "description": "Main button of the empty results state with a rating chosen."
+  },
+  "searchResultsEmptyQuery": "За цим запитом нікого не знайшли. Спробуйте інше слово або змініть фільтри",
+  "@searchResultsEmptyQuery": {
+    "description": "Search results empty state: the reason when a searched text finds nothing and neither a rating nor a date is chosen (phase 783)."
+  },
+  "searchResultsEmptyFilters": "З такими фільтрами нікого не знайшли. Спробуйте інші",
+  "@searchResultsEmptyFilters": {
+    "description": "Search results empty state: the reason when only a place, category, service or price find nothing (phase 783)."
+  },
+  "searchDateExpired": "Обраний день уже минув",
+  "@searchDateExpired": {
+    "description": "Snack shown when the server refused the chosen date as past."
   },
   "searchResultPriceRange": "{min}–{max} ₴",
   "@searchResultPriceRange": {
@@ -5311,29 +5427,6 @@
   "salonMastersShowAll": "Показати всіх майстрів",
   "@salonMastersShowAll": {
     "description": "Reveal affordance below the masters grid on the \"Майстри\" tab when the roster exceeds the initially-rendered batch (kSalonMastersInitialCount); tapping it expands the grid to show the rest."
-  },
-  "salonMasterFilterChipLabel": "Послуга: {serviceName}",
-  "@salonMasterFilterChipLabel": {
-    "description": "Active-filter chip above the \"Майстри\" grid when a service was picked in the \"Послуги\" tab — the grid then shows only masters who perform this service.",
-    "placeholders": {
-      "serviceName": { "type": "String" }
-    }
-  },
-  "salonMasterFilterClearLabel": "Скинути фільтр послуги",
-  "@salonMasterFilterClearLabel": {
-    "description": "Accessibility label for the ✕ button on the active-service-filter chip; tapping it clears the filter and shows every master again."
-  },
-  "salonMastersForServiceEmpty": "Немає майстрів для цієї послуги",
-  "@salonMastersForServiceEmpty": {
-    "description": "Empty state on the \"Майстри\" tab when a service filter is active but no master in the salon performs the selected service."
-  },
-  "salonServiceFilterSelectHint": "Показати майстрів, які надають цю послугу",
-  "@salonServiceFilterSelectHint": {
-    "description": "Accessibility hint on a selectable service row in the \"Послуги\" tab — tapping it filters the masters grid to those who perform this service."
-  },
-  "salonServiceFilterClearHint": "Скинути вибір послуги",
-  "@salonServiceFilterClearHint": {
-    "description": "Accessibility hint on the currently-selected service row — tapping it clears the service filter."
   },
   "salonAboutEmpty": "Опис салону поки не додано",
   "@salonAboutEmpty": {
@@ -7135,6 +7228,22 @@
         "type": "int"
       }
     }
+  },
+  "portfolioPhotoMoreSemantics": "Фото роботи {index}, ще {count} фото",
+  "@portfolioPhotoMoreSemantics": {
+    "description": "Phase 759 — spoken label of the last tile of a capped portfolio row (the «+N» tile): its position and how many photos are left out.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchQueryClear": "Очистити пошук",
+  "@searchQueryClear": {
+    "description": "Phase 759 — accessibility label of the clear button inside the search field."
   },
   "portfolioAddPhoto": "Додати фото",
   "@portfolioAddPhoto": {

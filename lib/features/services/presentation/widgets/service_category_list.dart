@@ -45,6 +45,7 @@ import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/core/widgets/size_reveal.dart';
 import 'package:beautica_mobile/features/services/domain/category_slug.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
@@ -401,12 +402,9 @@ class _CategorySectionState extends State<CategorySection> {
             ),
           ),
         ),
-        // Collapsible body — AnimatedSize gives a smooth reveal/hide that keeps
+        // Collapsible body — SizeRevealBody gives a smooth reveal/hide that keeps
         // the cards' own staggered entrance intact on first build.
-        AnimatedSize(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
+        SizeRevealBody(
           // The collapsed branch builds NOTHING: with [CategorySection.
           // childBuilder] the children are constructed here, inside the
           // `_expanded` arm, rather than by the caller before this widget

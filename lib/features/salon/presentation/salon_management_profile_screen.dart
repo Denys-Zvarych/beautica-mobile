@@ -77,8 +77,10 @@ import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/master/presentation/master_role_label.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/utils/instagram_url.dart';
 import 'package:beautica_mobile/shared/utils/open_external_uri.dart';
+import 'package:beautica_mobile/shared/widgets/bottom_inset_spacer.dart';
 import 'package:beautica_mobile/shared/widgets/add_link.dart';
 import 'package:beautica_mobile/shared/widgets/contact_tile.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
@@ -492,6 +494,8 @@ class _SalonManagementProfileScreenState
                 },
               ),
             ),
+            // Phase 752 — the last row scrolls clear of the salon shell's bar.
+            const SliverToBoxAdapter(child: BottomInsetSpacer()),
           ],
         ),
       ),
@@ -876,7 +880,10 @@ class _ManagementHeroCard extends ConsumerWidget {
     final String? monogram = salon.name.trim().isEmpty
         ? null
         : salon.name.trim()[0].toUpperCase();
-    final String ratingLabel = salon.avgRating?.toStringAsFixed(1) ?? '—';
+    final String ratingLabel = switch (salon.avgRating) {
+      final double r => ratingText(r, l10n.localeName),
+      null => '—',
+    };
 
     // Phase 21.14 — this hero card renders the FULL resolved location
     // (city → district → street/building) rather than the legacy free-text
@@ -1289,7 +1296,10 @@ class _StaffTab extends StatelessWidget {
               // hidden on their card (user request, 2026-10-05). Masters,
               // owner-masters included, keep it.
               ratingLabel: !isAdmin && member.reviewCount > 0
-                  ? (member.avgRating?.toStringAsFixed(1) ?? '—')
+                  ? (switch (member.avgRating) {
+                      final double r => ratingText(r, l10n.localeName),
+                      null => '—',
+                    })
                   : '—',
               showRating: !isAdmin,
               avatarIndex: i,

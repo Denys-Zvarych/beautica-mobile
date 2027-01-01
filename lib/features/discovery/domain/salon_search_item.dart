@@ -5,16 +5,11 @@
 // `SalonSearchResult` DTO by [SalonSearchMapper.fromDto] — the DTO type never
 // escapes the data layer.
 //
-// avgRating note: the regenerated `SalonSearchResult` DTO exposes ONLY
-// salonId / name / cityLabel / districtLabel / avatarUrl / priceMin / priceMax
-// — it does NOT carry an avgRating field. [avgRating] is kept here (nullable)
-// for forward-compatibility and parity with [MasterSearchItem], but the mapper
-// always maps it as `null` (the backend does not send it). Do NOT invent a
-// value for it.
-//
 // Pure Dart: no Flutter imports in this file.
 
 import 'package:freezed_annotation/freezed_annotation.dart';
+
+import '../../../core/media/portfolio/portfolio_photo.dart';
 
 part 'salon_search_item.freezed.dart';
 
@@ -38,10 +33,11 @@ abstract class SalonSearchItem with _$SalonSearchItem {
     /// Avatar / logo image URL, or null when the salon has no avatar.
     required String? avatarUrl,
 
-    /// Average review rating, or null. The current `SalonSearchResult` DTO does
-    /// NOT expose this field, so the mapper always sets it to null. Retained for
-    /// forward-compatibility; do not assume the backend populates it.
+    /// Average review rating, or null when the salon has none.
     required double? avgRating,
+
+    /// Phase 759 — number of reviews behind [avgRating], or null.
+    @Default(null) int? reviewCount,
 
     /// Localised city label (e.g. "Київ"), or null when unavailable.
     required String? cityLabel,
@@ -113,5 +109,13 @@ abstract class SalonSearchItem with _$SalonSearchItem {
     /// `FavoriteToggleNotifier.syncFromServer`. ADDITIVE, defaults to `false`
     /// (also what the backend sends to anonymous and non-client callers).
     @Default(false) bool isFavorite,
+
+    /// Phase 759 — the newest work photos the search sends with the card (the
+    /// server caps the list); empty when there are none.
+    @Default(<PortfolioPhoto>[]) List<PortfolioPhoto> photos,
+
+    /// Phase 759 — the size of the whole portfolio, never below
+    /// `photos.length`.
+    @Default(0) int photoCount,
   }) = _SalonSearchItem;
 }

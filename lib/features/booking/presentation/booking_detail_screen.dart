@@ -89,6 +89,7 @@ import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/calendar/add_to_calendar.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 
 import '../../auth/domain/user_role.dart';
@@ -100,6 +101,7 @@ import '../application/booking_detail_notifier.dart';
 import '../application/booking_reschedule_in_flight_notifier.dart';
 import '../application/booking_viewer_role.dart';
 import '../application/bookings_capability.dart';
+import '../application/pending_service_preselection_provider.dart';
 import '../data/booking_providers.dart';
 import '../domain/booking.dart';
 import '../domain/booking_display_x.dart';
@@ -496,7 +498,7 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
           ? CalendarProviderRole.salon
           : CalendarProviderRole.master,
       dateTime:
-          '${formatFullDate(booking.startAt)}, '
+          '${formatFullDate(booking.startAt, now: clockNow(context))}, '
           '${formatTimeRange(booking.startAt, booking.durationMinutes)}',
       address: booking.addressLine,
       // Exactly the string the recap card renders on-screen — both go through
@@ -555,6 +557,9 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
   /// expected, here's a plain reason" shape. Fired before the push (both are
   /// synchronous; no `mounted` gap) so it is visible under the fresh screen.
   void _onRebook(Booking booking) {
+    // Phase 763 D4 — a repeat booking is not from a search: an unused payload
+    // of an earlier one must not pre-check services or set the month.
+    ref.read(pendingServicePreselectionControllerProvider.notifier).clear();
     if (booking.serviceId.isEmpty) {
       showWarningSnack(
         context,
@@ -946,7 +951,7 @@ class _DetailBody extends StatelessWidget {
           // sent. Renders inside the address block, with neither note
           // container.
           locationNote: booking.locationNote,
-          dateLabel: formatFullDate(booking.startAt),
+          dateLabel: formatFullDate(booking.startAt, now: clockNow(context)),
           timeLabel: formatTimeRange(booking.startAt, booking.durationMinutes),
           // ONE service — a booking is not a selection. See
           // `BookingRecap.single`'s doc.

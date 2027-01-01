@@ -23,6 +23,7 @@ import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 
 import 'review_card.dart' show ReviewStarRow;
 
@@ -75,7 +76,12 @@ class RatingSummaryCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.center,
               children: <Widget>[
                 Text(
-                  avg == null ? '—' : avg.toStringAsFixed(1),
+                  avg == null
+                      ? '—'
+                      : ratingText(
+                          avg,
+                          Localizations.localeOf(context).languageCode,
+                        ),
                   key: averageKey,
                   style: VelvetText.salonReviewAverage,
                 ),

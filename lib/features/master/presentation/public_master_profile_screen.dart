@@ -74,6 +74,7 @@ import 'package:beautica_mobile/features/favorites/domain/favorite_target.dart';
 import 'package:beautica_mobile/features/master/application/public_master_profile_notifier.dart';
 import 'package:beautica_mobile/features/location/presentation/saved_settlement_label.dart';
 import 'package:beautica_mobile/features/master/domain/master.dart';
+import 'package:beautica_mobile/features/salon/domain/salon.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_selectors.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_entry_args.dart';
@@ -84,14 +85,17 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/formatters/address_lines.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/utils/instagram_url.dart';
 import 'package:beautica_mobile/shared/utils/open_external_uri.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/expandable_note.dart';
+import 'package:beautica_mobile/shared/util/sanitize_display_text.dart';
 import 'package:beautica_mobile/shared/widgets/profile_tab_bar.dart';
 import 'package:beautica_mobile/shared/widgets/profile_tab_selection.dart';
 import 'package:beautica_mobile/shared/widgets/rating_star.dart';
 import 'package:beautica_mobile/shared/widgets/public_profile_skeleton.dart';
+import 'package:beautica_mobile/shared/widgets/salon_affiliation_line.dart';
 
 import 'widgets/master_address_block.dart';
 import 'widgets/master_profile_tabs.dart';
@@ -100,6 +104,7 @@ import 'widgets/master_services_accordion.dart';
 import 'widgets/profile_avatar.dart';
 import 'widgets/profile_scaffold.dart';
 import 'widgets/public_portfolio_rail.dart';
+import 'widgets/salon_address_rows.dart';
 import 'widgets/services_stat_tile.dart';
 
 /// CLIENT-facing read-only profile of the master identified by [masterId].
@@ -486,19 +491,26 @@ class _PublicProfileBody extends StatelessWidget {
     // salon-affiliated master's public profile hides both. This is a
     // client-side-only decision for THIS pair specifically: the backend's
     // `MasterDetailResponse.fromPublic` never masks `instagram` (it — like
-    // `bio` — is returned unmasked for every `MasterType`). The backend DOES
-    // null out `street` / `buildingNo` / `locationNote` / `cityId` /
-    // `oblastId` / `districtId` for `SALON_MASTER` / `SALON_OWNER` — only
-    // `INDEPENDENT_MASTER` receives those on this public path — so for the
-    // ADDRESS fields (not instagram/bio) this screen's `isIndependent` gate
-    // is redundant with, not a substitute for, an already-enforced backend
-    // rule.
+    // `bio` — is returned unmasked for every `MasterType`). The master's OWN
+    // address block and note are gated on `isIndependent` here too, so a
+    // salon-affiliated card shows only the salon's address whatever the
+    // payload carries (the backend also masks those fields on this public
+    // path). The nested salon is NOT masked: its name and address render for
+    // `SALON_MASTER` / `SALON_OWNER` (below).
     final bool isIndependent = master.type == MasterType.independentMaster;
     final String? instagram =
         (isIndependent && (master.instagram?.isNotEmpty ?? false))
         ? master.instagram
         : null;
     final bool hasReviews = master.reviewCount > 0;
+    // A salon-affiliated master (salon master or owner-as-master) is found at
+    // the salon: their own address is masked, so the card names the salon and
+    // shows its address instead.
+    final Salon? affiliatedSalon = isIndependent ? null : master.salon;
+    final String salonName = sanitizeDisplayText(
+      affiliatedSalon?.name ?? '',
+      collapseNewlines: true,
+    ).trim();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -559,10 +571,26 @@ class _PublicProfileBody extends StatelessWidget {
                               : roleLabel,
                           icon: Icons.auto_awesome_rounded,
                         ),
+                        // Salon name + address: same widgets, position and
+                        // spacing as the salon master's own profile. Display
+                        // only — no tap target.
+                        if (salonName.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: VelvetSpacing.xs),
+                          SalonAffiliationLine(
+                            key: const Key('public-master-profile-salon-name'),
+                            salonName: salonName,
+                          ),
+                        ],
+                        if (affiliatedSalon != null)
+                          SalonAddressRows(
+                            salon: affiliatedSalon,
+                            keyPrefix: 'public-master-profile-salon',
+                          ),
                         // Equivalent to the old `localityLine != null ||
                         // streetLine != null` gate (see the own-profile screen
                         // for why), and it promotes the local to non-nullable.
-                        if (combinedAddressLine != null) ...<Widget>[
+                        if (isIndependent &&
+                            combinedAddressLine != null) ...<Widget>[
                           const SizedBox(height: VelvetSpacing.xs),
                           // Phase 220 (C) + Phase 224 — same address block as
                           // the own-profile screen: locality (city) first, then
@@ -632,7 +660,10 @@ class _PublicProfileBody extends StatelessWidget {
                         size: 18,
                         showLabel: false,
                       ),
-                      value: master.displayRating?.toStringAsFixed(1) ?? '—',
+                      value: switch (master.displayRating) {
+                        final double r => ratingText(r, l10n.localeName),
+                        null => '—',
+                      },
                       caption: l10n.masterRatingLabel,
                       valueKey: const Key('public-master-profile-rating-value'),
                       onTap: () => onSelectTab(MasterProfileTab.reviews.index),

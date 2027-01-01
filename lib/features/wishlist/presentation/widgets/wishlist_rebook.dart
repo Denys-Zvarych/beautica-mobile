@@ -37,9 +37,8 @@
 // parallel "masters who perform this service" UI on top of a step that
 // already IS exactly that, and has been deleted (with the query-param
 // deep link that drove it — see `route_names.dart`'s `salonPublicProfile`,
-// now bare-path only). The service→masters filter reachable by TAPPING a
-// service inside the salon profile's own "Послуги" tab is a DIFFERENT,
-// unaffected feature and stays.
+// now bare-path only). The book button on each service of the salon profile's
+// own "Послуги" tab (phase 699) pushes this same route and args type.
 //
 // Entering step 2 directly is safe: `SalonMasterSelectionScreen` reads no
 // draft state that step 1 populates. Its three sources
@@ -99,6 +98,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
 
 import '../../../../routing/route_names.dart';
+import '../../../booking/application/pending_service_preselection_provider.dart';
 import '../../../booking/domain/booking_entry_args.dart';
 import '../../../booking/domain/salon_booking_args.dart';
 import '../../application/wishlist_notifier.dart';
@@ -129,6 +129,8 @@ mixin WishlistRebookHost<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           "mapper's per-arm null-guard should have refused to build this row",
         );
         if (masterId == null || masterServiceId == null) return;
+        // Phase 763 D4 — not from a search: drop an unused search payload.
+        ref.read(pendingServicePreselectionControllerProvider.notifier).clear();
         await context.pushOnce(
           RouteNames.bookingNew,
           extra: BookingEntryArgs(

@@ -26,6 +26,7 @@
 // sheet ever opens. Copy is asserted through l10n keys and the location through
 // the real `formatStreetCityLine`, never a raw Cyrillic literal.
 
+import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'dart:async';
 
 import 'package:beautica_mobile/core/security/screen_protection.dart';
@@ -106,11 +107,13 @@ AppLocalizations _l10n(WidgetTester tester) =>
 Future<void> _pumpSuccess(
   WidgetTester tester, {
   BookingSuccessArgs? args,
+  List<Object> extra = const <Object>[],
 }) async {
   await tester.pumpApp(
     BookingSuccessScreen(args: args ?? _args()),
     overrides: <Object>[
       screenProtectionProvider.overrideWithValue(_NoOpScreenProtection()),
+      ...extra,
     ],
   );
   await tester.pumpAndSettle();
@@ -189,6 +192,26 @@ void main() {
       expect(find.text(expected), findsOneWidget);
       await _tap(tester, _kCalendarKey);
       expect(_argsOf(calls)['location'], expected);
+    });
+
+    testWidgets('another year: on the page and in the exported text '
+        '(778 D1)', (tester) async {
+      await _pumpSuccess(
+        tester,
+        args: BookingSuccessArgs(
+          master: _kMaster,
+          services: const <MasterService>[_kFirstService],
+          startAt: DateTime.utc(2027, 3, 9, 8),
+        ),
+        extra: <Object>[
+          clockProvider.overrideWithValue(() => DateTime.utc(2026, 6, 15, 12)),
+        ],
+      );
+
+      // i18n-finder-ok: the date label under test
+      expect(find.text('вівторок, 9 березня 2027'), findsOneWidget);
+      await _tap(tester, _kCalendarKey);
+      expect(_argsOf(calls)['desc'], contains('вівторок, 9 березня 2027'));
     });
 
     testWidgets('renders ONE visit-level calendar button', (tester) async {

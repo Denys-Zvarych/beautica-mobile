@@ -308,6 +308,7 @@ import 'package:beautica_api/src/model/schedule_error_envelope.dart';
 import 'package:beautica_api/src/model/schedule_error_response.dart';
 import 'package:beautica_api/src/model/schedule_override_request.dart';
 import 'package:beautica_api/src/model/schedule_override_response.dart';
+import 'package:beautica_api/src/model/search_card_photo.dart';
 import 'package:beautica_api/src/model/search_suggestion_request.dart';
 import 'package:beautica_api/src/model/search_suggestion_response.dart';
 import 'package:beautica_api/src/model/served_master.dart';
@@ -645,6 +646,7 @@ part 'serializers.g.dart';
   ScheduleErrorResponse,
   ScheduleOverrideRequest,
   ScheduleOverrideResponse,
+  SearchCardPhoto,
   SearchSuggestionRequest,
   SearchSuggestionResponse,
   ServedMaster,

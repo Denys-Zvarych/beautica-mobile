@@ -54,6 +54,7 @@
 // each frame, so `pumpAndSettle` could hang. A fixed pump advances the
 // animations enough to lay out at the target size and lets the guard record.
 
+import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/core/network/page_response.dart';
 import 'package:beautica_mobile/core/security/screen_protection.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
@@ -312,6 +313,45 @@ void main() {
   // SURFACE 1 — «МОЇ ЗАПИСИ» list: MyBookingsScreen + BookingCard.
   // =========================================================================
   group('Surface 1 — bookings list', () {
+    // 778 D1 — the longest month with a year under it: nothing is cut.
+    for (final double width in <double>[320, 360]) {
+      for (final double scale in <double>[1.0, 1.3]) {
+        testWidgets('a stub with a year @ ${width}dp x$scale — not cut', (
+          tester,
+        ) async {
+          final Booking booking = _booking(
+            id: 'year',
+            status: BookingStatus.confirmed,
+            // future-date-ok: fixed date judged against the pinned clockProvider only.
+          ).copyWith(startAt: DateTime.utc(2027, 11, 9, 15));
+
+          await tester.pumpApp(
+            _framed(BookingCard(booking: booking, onOpenDetails: () {})),
+            overrides: <Object>[
+              clockProvider.overrideWithValue(
+                // future-date-ok: fixed date judged against the pinned clockProvider only.
+                () => DateTime.utc(2026, 6, 15, 12),
+              ),
+            ],
+            width: width,
+            textScaleFactor: scale,
+          );
+          await _lay(tester);
+
+          final Finder caption = find.byKey(
+            const ValueKey<String>('stub-month-year'),
+          );
+          // i18n-finder-ok: the date caption under test
+          expect(tester.widget<Text>(caption).data, 'листопада\n2027, вт');
+          final RenderParagraph paragraph = tester
+              .renderObject<RenderParagraph>(
+                find.descendant(of: caption, matching: find.byType(RichText)),
+              );
+          expect(paragraph.didExceedMaxLines, isFalse);
+        });
+      }
+    }
+
     // ── 1a. The full screen (tab bar + list + a long-content card) at all 9
     //    cells. The default Майбутні tab carries a salon-employed confirmed
     //    booking (the densest card: name + title + salon + status + chevron).

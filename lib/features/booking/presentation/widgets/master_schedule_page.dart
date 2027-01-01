@@ -46,6 +46,7 @@
 // doc comment) purely so an existing/future bare-pumped caller's signature
 // keeps compiling.
 
+import 'package:beautica_mobile/shared/time/client_booking_horizon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -80,7 +81,12 @@ class MasterSchedulePage extends ConsumerStatefulWidget {
     required this.avatarGradient,
     this.onCompleted,
     this.keepAlive = false,
+    this.initialVisibleDate,
   });
+
+  /// Phase 763 — opens the calendar on this day's month, clamped to the
+  /// bookable months; no day is selected. Read once, in `initState`.
+  final DateTime? initialVisibleDate;
 
   final SalonMasterSchedule schedule;
   final List<Color> avatarGradient;
@@ -117,10 +123,6 @@ class MasterSchedulePage extends ConsumerStatefulWidget {
 
 class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
     with AutomaticKeepAliveClientMixin {
-  /// Booking horizon — 3 months out, matching `SlotDateScreen`'s own
-  /// `_horizonMonths`; no backend signal dictates a different cap.
-  static const int _horizonMonths = 3;
-
   /// "Today", Kyiv-anchored — mirrors `SlotDateScreen._today`'s own
   /// derivation (`slot_picker_screen.dart`): slot availability is a Kyiv-day
   /// concept on the backend (`SlotCalculationService`'s
@@ -158,8 +160,11 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
   /// targets the day-level/per-cell regression described above.
   DateTime get _firstMonth => DateTime(_today.year, _today.month, 1);
 
-  DateTime get _lastMonth =>
-      DateTime(_today.year, _today.month + _horizonMonths, 1);
+  /// The month of [clientBookingLastDay], the one booking horizon.
+  DateTime get _lastMonth {
+    final DateTime last = clientBookingLastDay(_today);
+    return DateTime(last.year, last.month, 1);
+  }
 
   late DateTime _visibleMonth;
 
@@ -238,8 +243,18 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
   @override
   void initState() {
     super.initState();
-    _visibleMonth = _firstMonth;
+    _visibleMonth = _openingMonth();
     _serviceNamesHeading = _joinServiceNames(widget.schedule);
+  }
+
+  DateTime _openingMonth() {
+    final DateTime? day = widget.initialVisibleDate;
+    final DateTime first = _firstMonth;
+    if (day == null) return first;
+    final DateTime month = DateTime(day.year, day.month, 1);
+    if (month.isBefore(first)) return first;
+    final DateTime last = _lastMonth;
+    return month.isAfter(last) ? last : month;
   }
 
   @override
@@ -266,6 +281,7 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
     masterId: _masterId,
     anyDayInMonth: _visibleMonth,
     serviceIds: widget.schedule.orderedMasterServiceIds,
+    notAfter: clientBookingLastDay(_today),
   );
 
   static int _dayKey(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
@@ -284,8 +300,10 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
     final Map<int, bool> workingByDay = <int, bool>{
       for (final WorkingDay w in days) _dayKey(w.date): w.working,
     };
+    // Once per build, not per cell: the last month holds days past it.
+    final DateTime last = clientBookingLastDay(today);
     return (DateTime day) {
-      if (day.isBefore(today)) return false;
+      if (day.isBefore(today) || day.isAfter(last)) return false;
       return workingByDay[_dayKey(day)] ?? false;
     };
   }
@@ -441,7 +459,9 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
     // the net inset stays a single `VelvetSpacing.lg` everywhere.
     return SingleChildScrollView(
       physics: const BouncingScrollPhysics(),
-      padding: const EdgeInsets.symmetric(vertical: VelvetSpacing.md),
+      // The bottom space lives inside each phase: `SizeTransition` below clips
+      // at its own edge and would cut the last row's shadow (phase 780).
+      padding: const EdgeInsets.only(top: VelvetSpacing.md),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
@@ -501,11 +521,8 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
     // live Kyiv day on the very next rebuild.
     final DateTime today = _today;
     final DateTime firstMonth = DateTime(today.year, today.month, 1);
-    final DateTime lastMonth = DateTime(
-      today.year,
-      today.month + _horizonMonths,
-      1,
-    );
+    final DateTime lastDay = clientBookingLastDay(today);
+    final DateTime lastMonth = DateTime(lastDay.year, lastDay.month, 1);
 
     Widget calendarBody;
     if (workingDaysAsync.hasError) {
@@ -621,18 +638,17 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
           ),
           const SizedBox(height: VelvetSpacing.md),
         ],
-        // `CalendarWeekdayBar` and `calendarBody` (which wraps the shared
-        // `MonthCalendar`) are deliberately left UNWRAPPED here — both
-        // already self-pad horizontally by the same `VelvetSpacing.lg`
-        // (`CalendarWeekdayBar`'s self-pad and `MonthCalendar`'s own outer
-        // inset match exactly as of the month_calendar.dart alignment fix),
-        // exactly matching `SlotDateScreen`. Adding another horizontal
-        // Padding around either is the double-padding bug this file is
-        // fixed for — see the outer `SingleChildScrollView`'s comment in
-        // `build()`.
-        const CalendarWeekdayBar(),
+        // `calendarBody` (the shared `MonthCalendar`) is left UNWRAPPED: it
+        // pads itself by `VelvetSpacing.lg`. `CalendarWeekdayBar` has no
+        // horizontal padding of its own, so it gets the same inset here, as in
+        // `SlotDateScreen`; without it the letters are not over their columns.
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: VelvetSpacing.lg),
+          child: CalendarWeekdayBar(),
+        ),
         const SizedBox(height: VelvetSpacing.xs),
         calendarBody,
+        const SizedBox(height: VelvetSpacing.md),
       ],
     );
   }
@@ -688,7 +704,12 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
     // follows it before the slot groups, mirroring the gap `_datePhase`
     // places between its own heading and the calendar.
     final Widget content = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: VelvetSpacing.lg),
+      padding: const EdgeInsets.fromLTRB(
+        VelvetSpacing.lg,
+        0,
+        VelvetSpacing.lg,
+        VelvetSpacing.md,
+      ),
       child: Column(
         // MUST be `.stretch`, not `.start` (mobile-perf audit fix): this
         // Column is a child of `AnimatedSwitcher`'s default layout builder,
@@ -733,6 +754,8 @@ class _MasterSchedulePageState extends ConsumerState<MasterSchedulePage>
             const SizedBox(height: VelvetSpacing.md),
           ],
           slotsAsync.when(
+            // A reload after a refused time shows the ring, not the old list.
+            skipLoadingOnRefresh: false,
             loading: () => const Padding(
               padding: EdgeInsets.symmetric(vertical: VelvetSpacing.lg),
               child: Center(

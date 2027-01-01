@@ -19,6 +19,9 @@
 // and `appointmentRepositoryProvider` (create path) / `bookingRepositoryProvider`
 // (reschedule path) with hand-written fakes — no mocktail.
 
+import 'package:beautica_mobile/features/booking/application/slot_picker_notifier.dart';
+import 'package:beautica_mobile/core/time/clock_provider.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_banner.dart';
 import 'package:beautica_mobile/features/booking/domain/pending_actions_scope.dart';
 import 'dart:async';
@@ -186,11 +189,12 @@ BookingConfirmArgs _confirmArgs({
   List<MasterService> services = const <MasterService>[_kService],
   WalkInGuest? guest,
   bool hideMasterIdentity = false,
+  DateTime? startAt,
 }) => BookingConfirmArgs(
   masterId: _kMaster.id,
   master: _kMaster,
   services: services,
-  startAt: _kStartAt,
+  startAt: startAt ?? _kStartAt,
   idempotencyKey: _kIdemKey,
   guest: guest,
   hideMasterIdentity: hideMasterIdentity,
@@ -798,7 +802,482 @@ Future<void> warmAuth(WidgetTester tester) async {
   await container.read(authProvider.future);
 }
 
+// One pinned clock for the app and for the day the test taps.
+// future-date-ok: fixed instant judged against the pinned clockProvider only.
+final DateTime _kPinnedNow = DateTime.utc(2026, 6, 15, 12);
+DateTime _pinnedClock() => _kPinnedNow;
+
+// Phase 780 — counts the fresh-list requests behind a refused time.
+class _CountingSlotRepository extends _FakeChainSlotRepository {
+  _CountingSlotRepository() : super(<BookingSlot>[_kFreshSlot]);
+
+  int calls = 0;
+
+  @override
+  Future<List<BookingSlot>> getMasterSlots({
+    required String masterId,
+    required List<String> serviceIds,
+    required DateTime date,
+    CancelToken? cancelToken,
+  }) async {
+    calls++;
+    return slotsToReturn;
+  }
+}
+
+final BookingSlot _kFreshSlot = BookingSlot(
+  startAt: _kStartAt,
+  endAt: _kEndAt,
+  available: true,
+);
+
 void main() {
+  group('BookingConfirmScreen — a refused time (phase 780)', () {
+    /// Confirm page over a time page that already holds a day and a pick.
+    Future<ProviderContainer> pump(
+      WidgetTester tester, {
+      required BookingConfirmArgs args,
+      required _CountingSlotRepository slots,
+      _FakeAppointmentRepository? appointments,
+      _RecordingRescheduleRepository? bookings,
+      bool picker = true,
+    }) async {
+      final GoRouter router = _router();
+      await tester.pumpRoutedApp(
+        router,
+        overrides: <Object>[
+          slotRepositoryProvider.overrideWith((_) => slots),
+          appointmentRepositoryProvider.overrideWith(
+            (_) => appointments ?? _FakeAppointmentRepository(),
+          ),
+          bookingRepositoryProvider.overrideWith(
+            (_) => bookings ?? _RecordingRescheduleRepository(),
+          ),
+          publicMasterProfileProvider(
+            _kMaster.id,
+          ).overrideWith((ref) => (_kMaster, const <MasterService>[_kService])),
+        ],
+      );
+      unawaited(router.push(RouteNames.bookingConfirm, extra: args));
+      await tester.pumpAndSettle();
+      final ProviderContainer container = ProviderScope.containerOf(
+        tester.element(find.byType(BookingConfirmScreen)),
+      );
+      if (picker) {
+        addTearDown(container.listen(slotPickerProvider, (_, _) {}).close);
+        final SlotPicker notifier = container.read(slotPickerProvider.notifier);
+        await notifier.loadSlots(
+          masterId: _kMaster.id,
+          serviceIds: <String>[_kService.id],
+          date: kyivDayOf(_kStartAt),
+        );
+        notifier.selectSlot(_kFreshSlot);
+      }
+      return container;
+    }
+
+    Future<void> submit(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('booking-confirm-submit-cta')));
+      await tester.pumpAndSettle();
+    }
+
+    AppLocalizations l10nOf(WidgetTester tester) =>
+        AppLocalizations.of(tester.element(find.byType(BookingConfirmScreen)));
+
+    // Phase 780 (D7) — back waits for the answer.
+    for (final bool system in <bool>[false, true]) {
+      for (final bool refused in <bool>[true, false]) {
+        testWidgets('${system ? 'system' : 'arrow'} back waits while the '
+            'request runs, then ${refused ? '409' : 'success'}', (
+          tester,
+        ) async {
+          final Completer<void> gate = Completer<void>();
+          final _FakeAppointmentRepository appointments =
+              _FakeAppointmentRepository(
+                errorToThrow: refused ? const ConflictFailure() : null,
+                appointmentToReturn: _appointmentFixture(),
+              )..gate = gate;
+          final ProviderContainer container = await pump(
+            tester,
+            args: _confirmArgs(),
+            slots: _CountingSlotRepository(),
+            appointments: appointments,
+          );
+          Future<void> back() async {
+            if (system) {
+              await tester.binding.handlePopRoute();
+            } else {
+              await tester.tap(find.byKey(const Key('booking-confirm-back')));
+            }
+            await tester.pump();
+            // fixed-wait-ok: page transition while the spinner never settles
+            await tester.pump(const Duration(seconds: 1));
+          }
+
+          await tester.tap(find.byKey(const Key('booking-confirm-submit-cta')));
+          await tester.pump();
+          await back();
+          await back();
+          expect(find.byType(BookingConfirmScreen), findsOneWidget);
+
+          gate.complete();
+          await tester.pumpAndSettle();
+          if (refused) {
+            expect(container.read(slotPickerProvider).selectedSlot, isNull);
+            await back();
+            await tester.pumpAndSettle();
+            expect(find.byType(BookingConfirmScreen), findsNothing);
+          } else {
+            expect(find.byType(BookingSuccessScreen), findsOneWidget);
+          }
+          expect(tester.takeException(), isNull);
+        });
+      }
+    }
+
+    // Phase 780 — a push or sign-out replaces the page mid-request.
+    for (final bool refused in <bool>[true, false]) {
+      testWidgets('page closed during the request, then '
+          '${refused ? '409' : '201'}: no unhandled exception', (tester) async {
+        final Completer<void> gate = Completer<void>();
+        await pump(
+          tester,
+          args: _confirmArgs(),
+          slots: _CountingSlotRepository(),
+          appointments: _FakeAppointmentRepository(
+            errorToThrow: refused ? const ConflictFailure() : null,
+            appointmentToReturn: _appointmentFixture(),
+          )..gate = gate,
+        );
+        await tester.tap(find.byKey(const Key('booking-confirm-submit-cta')));
+        await tester.pump();
+        GoRouter.of(
+          tester.element(find.byType(BookingConfirmScreen)),
+        ).go('/root');
+        await tester.pumpAndSettle();
+        expect(find.byType(BookingConfirmScreen), findsNothing);
+
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(BookingSuccessScreen), findsNothing);
+      });
+    }
+
+    // Phase 780 follow-up (phone check) — the error box sat below the visible
+    // part of a long page, so a refusal showed nothing.
+    group('the error box is scrolled into view', () {
+      void size(WidgetTester tester, Size dp, double textScale) {
+        tester.view.physicalSize = dp;
+        tester.view.devicePixelRatio = 1.0;
+        tester.platformDispatcher.textScaleFactorTestValue = textScale;
+        addTearDown(tester.view.reset);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      }
+
+      final List<MasterService> long = <MasterService>[
+        for (int i = 0; i < 4; i++) ...<MasterService>[_kService, _kService2],
+      ];
+
+      void expectWholeBoxVisible(WidgetTester tester) {
+        final Finder box = find.byKey(
+          const Key('booking-confirm-submit-error'),
+        );
+        final Rect view = tester.getRect(
+          find.ancestor(of: box, matching: find.byType(SingleChildScrollView)),
+        );
+        final Rect rect = tester.getRect(box);
+        expect(rect.top, greaterThanOrEqualTo(view.top));
+        expect(rect.bottom, lessThanOrEqualTo(view.bottom));
+      }
+
+      Future<_FakeAppointmentRepository> refuse(
+        WidgetTester tester,
+        BookingConfirmArgs args, {
+        _RecordingRescheduleRepository? bookings,
+      }) async {
+        final _FakeAppointmentRepository appointments =
+            _FakeAppointmentRepository(
+              errorToThrow: const ConflictFailure(),
+              rescheduleItemErrorToThrow: const ConflictFailure(),
+            );
+        await pump(
+          tester,
+          args: args,
+          slots: _CountingSlotRepository(),
+          appointments: appointments,
+          bookings: bookings,
+        );
+        await submit(tester);
+        return appointments;
+      }
+
+      for (final (Size dp, double scale) in const <(Size, double)>[
+        (Size(360, 800), 1.0),
+        (Size(320, 640), 1.3),
+        (Size(320, 640), 2.0),
+      ]) {
+        testWidgets('${dp.width.toInt()} dp x$scale: after a 409 and after '
+            'the second press', (tester) async {
+          size(tester, dp, scale);
+          final _FakeAppointmentRepository appointments = await refuse(
+            tester,
+            _confirmArgs(services: long),
+          );
+          expectWholeBoxVisible(tester);
+
+          // Scrolled back up by hand, the same error again.
+          await tester.drag(
+            find.byType(SingleChildScrollView),
+            const Offset(0, 3000),
+          );
+          await tester.pumpAndSettle();
+          final Finder box = find.byKey(
+            const Key('booking-confirm-submit-error'),
+          );
+          expect(
+            tester.getRect(box).bottom,
+            greaterThan(
+              tester.getRect(find.byType(SingleChildScrollView)).bottom,
+            ),
+            reason: 'out of sight before the second press',
+          );
+          await submit(tester);
+          expect(appointments.requests, hasLength(2));
+          expectWholeBoxVisible(tester);
+        });
+      }
+
+      testWidgets('the unavailable banner, 320 dp x2.0', (tester) async {
+        size(tester, const Size(320, 640), 2);
+        await pump(
+          tester,
+          args: _confirmArgs(services: long),
+          slots: _CountingSlotRepository(),
+          appointments: _FakeAppointmentRepository(
+            errorToThrow: const BookingUnavailableFailure(),
+          ),
+        );
+        await submit(tester);
+
+        final Finder banner = find.byKey(
+          const Key('booking-unavailable-banner'),
+        );
+        expect(find.text(l10nOf(tester).bookingErrUnavailable), findsOneWidget);
+        final Rect view = tester.getRect(
+          find.ancestor(
+            of: banner,
+            matching: find.byType(SingleChildScrollView),
+          ),
+        );
+        expect(tester.getRect(banner).top, greaterThanOrEqualTo(view.top));
+        expect(tester.getRect(banner).bottom, lessThanOrEqualTo(view.bottom));
+      });
+
+      testWidgets('reschedule, 320 dp x2.0', (tester) async {
+        size(tester, const Size(320, 640), 2);
+        await refuse(
+          tester,
+          _rescheduleArgs(),
+          bookings: _RecordingRescheduleRepository()
+            ..rescheduleErrorToThrow = const ConflictFailure(),
+        );
+        expectWholeBoxVisible(tester);
+      });
+
+      testWidgets('walk-in with the refresh button, 320 dp x2.0', (
+        tester,
+      ) async {
+        size(tester, const Size(320, 640), 2);
+        await refuse(
+          tester,
+          _walkInConfirmArgs(services: long),
+          bookings: _RecordingRescheduleRepository()
+            ..createMasterBookingErrorToThrow =
+                const MasterBookingDuplicateFailure(),
+        );
+        expect(
+          find.byKey(const Key('booking-confirm-duplicate-refresh')),
+          findsOneWidget,
+        );
+        expectWholeBoxVisible(tester);
+      });
+
+      testWidgets('the keyboard still closing when the answer arrives', (
+        tester,
+      ) async {
+        size(tester, const Size(360, 800), 1);
+        final Completer<void> gate = Completer<void>();
+        await pump(
+          tester,
+          args: _confirmArgs(services: long),
+          slots: _CountingSlotRepository(),
+          appointments: _FakeAppointmentRepository(
+            errorToThrow: const ConflictFailure(),
+          )..gate = gate,
+        );
+        tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('booking-confirm-submit-cta')));
+        await tester.pump();
+        gate.complete();
+        await tester.pump();
+        await tester.pump();
+        for (final double inset in <double>[200, 80, 0]) {
+          tester.view.viewInsets = FakeViewPadding(bottom: inset);
+          // fixed-wait-ok: keyboard frames while the scroll is running
+          await tester.pump(const Duration(milliseconds: 80));
+        }
+        await tester.pumpAndSettle();
+        expectWholeBoxVisible(tester);
+      });
+    });
+
+    final Map<String, BookingConfirmArgs> paths = <String, BookingConfirmArgs>{
+      'create, one service': _confirmArgs(),
+      'create, two services': _confirmArgs(
+        services: const <MasterService>[_kService, _kService2],
+      ),
+      'reschedule of one service of a group': _appointmentItemRescheduleArgs(),
+      'whole-booking reschedule': _rescheduleArgs(),
+    };
+    for (final MapEntry<String, BookingConfirmArgs> path in paths.entries) {
+      testWidgets('409 on ${path.key}: the text, one new list, no pick', (
+        tester,
+      ) async {
+        final _CountingSlotRepository slots = _CountingSlotRepository();
+        final ProviderContainer container = await pump(
+          tester,
+          args: path.value,
+          slots: slots,
+          appointments: _FakeAppointmentRepository(
+            errorToThrow: const ConflictFailure(),
+            rescheduleItemErrorToThrow: const ConflictFailure(),
+          ),
+          bookings: _RecordingRescheduleRepository()
+            ..rescheduleErrorToThrow = const ConflictFailure(),
+        );
+
+        await submit(tester);
+
+        expect(find.text(l10nOf(tester).errConflict), findsOneWidget);
+        expect(slots.calls, 2);
+        expect(container.read(slotPickerProvider).selectedSlot, isNull);
+      });
+    }
+
+    testWidgets('a ValidationFailure keeps the list and its own text', (
+      tester,
+    ) async {
+      final _CountingSlotRepository slots = _CountingSlotRepository();
+      final ProviderContainer container = await pump(
+        tester,
+        args: _confirmArgs(),
+        slots: slots,
+        appointments: _FakeAppointmentRepository(
+          errorToThrow: const ValidationFailure(
+            fieldErrors: <String, String>{},
+          ),
+        ),
+      );
+
+      await submit(tester);
+
+      expect(find.text(l10nOf(tester).errValidation), findsOneWidget);
+      expect(find.text(l10nOf(tester).errConflict), findsNothing);
+      expect(slots.calls, 1);
+      expect(container.read(slotPickerProvider).selectedSlot, _kFreshSlot);
+    });
+
+    testWidgets('pressed again without going back: same text, one more list', (
+      tester,
+    ) async {
+      final _CountingSlotRepository slots = _CountingSlotRepository();
+      await pump(
+        tester,
+        args: _confirmArgs(),
+        slots: slots,
+        appointments: _FakeAppointmentRepository(
+          errorToThrow: const ConflictFailure(),
+        ),
+      );
+
+      await submit(tester);
+      await submit(tester);
+
+      expect(find.text(l10nOf(tester).errConflict), findsOneWidget);
+      expect(slots.calls, 3);
+    });
+
+    final Map<String, Failure> others = <String, Failure>{
+      'own booking conflict (dialog closed)': ClientBookingConflictFailure(
+        startsAt: _kStartAt,
+        endsAt: _kEndAt,
+      ),
+      'blocked client': const BookingUnavailableFailure(),
+      'elapsed booking': const BookingAlreadyElapsedFailure(),
+    };
+    for (final MapEntry<String, Failure> other in others.entries) {
+      testWidgets('${other.key}: no new list, the pick stays', (tester) async {
+        final _CountingSlotRepository slots = _CountingSlotRepository();
+        final ProviderContainer container = await pump(
+          tester,
+          args: _confirmArgs(),
+          slots: slots,
+          appointments: _FakeAppointmentRepository(errorToThrow: other.value),
+        );
+
+        await submit(tester);
+        final Finder dismiss = find.byKey(
+          const Key('client-booking-conflict-dismiss'),
+        );
+        if (dismiss.evaluate().isNotEmpty) {
+          await tester.tap(dismiss);
+          await tester.pumpAndSettle();
+        }
+
+        expect(slots.calls, 1);
+        expect(container.read(slotPickerProvider).selectedSlot, _kFreshSlot);
+      });
+    }
+
+    testWidgets('a walk-in never refreshes', (tester) async {
+      final _CountingSlotRepository slots = _CountingSlotRepository();
+      await pump(
+        tester,
+        args: _walkInConfirmArgs(),
+        slots: slots,
+        bookings: _RecordingRescheduleRepository()
+          ..createMasterBookingErrorToThrow = const ConflictFailure(),
+      );
+
+      await submit(tester);
+
+      expect(slots.calls, 1);
+    });
+
+    testWidgets('opened without the time page: no request, no crash', (
+      tester,
+    ) async {
+      final _CountingSlotRepository slots = _CountingSlotRepository();
+      await pump(
+        tester,
+        args: _confirmArgs(),
+        slots: slots,
+        picker: false,
+        appointments: _FakeAppointmentRepository(
+          errorToThrow: const ConflictFailure(),
+        ),
+      );
+
+      await submit(tester);
+
+      expect(find.text(l10nOf(tester).errConflict), findsOneWidget);
+      expect(slots.calls, 0);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('BookingConfirmScreen', () {
     Future<GoRouter> pump(
       WidgetTester tester,
@@ -860,6 +1339,38 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('a booking in another year reads with its year (778 D1)', (
+      tester,
+    ) async {
+      final GoRouter router = _router();
+      await tester.pumpRoutedApp(
+        router,
+        overrides: <Object>[
+          // future-date-ok: fixed date judged against the pinned clockProvider only.
+          clockProvider.overrideWithValue(() => DateTime.utc(2026, 6, 15, 12)),
+          appointmentRepositoryProvider.overrideWith(
+            (_) => _FakeAppointmentRepository(
+              appointmentToReturn: _appointmentFixture(),
+            ),
+          ),
+          publicMasterProfileProvider(
+            _kMaster.id,
+          ).overrideWith((ref) => (_kMaster, const <MasterService>[_kService])),
+        ],
+      );
+      unawaited(
+        router.push(
+          RouteNames.bookingConfirm,
+          // future-date-ok: fixed date judged against the pinned clockProvider only.
+          extra: _confirmArgs(startAt: DateTime.utc(2027, 3, 9, 8)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // i18n-finder-ok: the date label under test
+      expect(find.text('вівторок, 9 березня 2027'), findsOneWidget);
     });
 
     testWidgets('renders the master + service summary once data resolves', (
@@ -956,7 +1467,7 @@ void main() {
         // `!` is deliberate: the fixture defines a non-null rating, and this
         // assertion must stay strict — falling back to the `—` placeholder
         // here would let a regression that drops the rating pass silently.
-        final String ratingLabel = _kMaster.avgRating!.toStringAsFixed(1);
+        final String ratingLabel = ratingText(_kMaster.avgRating!, 'uk');
         expect(
           find.descendant(of: masterStrip, matching: find.text(ratingLabel)),
           findsOneWidget,
@@ -2313,6 +2824,8 @@ void main() {
                 ),
                 // INDEPENDENT_MASTER — the provider side of the booking.
                 authProvider.overrideWith(_StubAuth.new),
+                // The window shows the year of another year (778 D1).
+                clockProvider.overrideWithValue(() => _kStartAt),
               ],
             );
             unawaited(
@@ -2344,6 +2857,7 @@ void main() {
               formatBookingWindow(
                 _kStartAt,
                 _kStartAt.add(const Duration(minutes: 45)),
+                now: _kStartAt,
               ),
             );
             expect(find.text(expected), findsOneWidget);
@@ -2669,7 +3183,7 @@ void main() {
         expect(renderedImageUrls(tester, within: card), <String>[
           _kPickedAvatar,
         ]);
-        expect(inReadout(_kPickedRating.toStringAsFixed(1)), findsOneWidget);
+        expect(inReadout(ratingText(_kPickedRating, 'uk')), findsOneWidget);
         expect(inReadout('($_kPickedRatingCount)'), findsOneWidget);
       });
 
@@ -2696,7 +3210,7 @@ void main() {
           findsOneWidget,
         );
         expect(inReadout(MasterStrip.noRatingLabel), findsOneWidget);
-        expect(inReadout(_kPickedRating.toStringAsFixed(1)), findsNothing);
+        expect(inReadout(ratingText(_kPickedRating, 'uk')), findsNothing);
       });
     });
 
@@ -2801,7 +3315,7 @@ void main() {
         );
         expect(readout, findsOneWidget);
         expect(
-          find.descendant(of: readout, matching: find.text('4.6')),
+          find.descendant(of: readout, matching: find.text('4,6')),
           findsOneWidget,
         );
         expect(
@@ -2849,7 +3363,7 @@ void main() {
           findsNothing,
         );
         expect(
-          find.descendant(of: card, matching: find.text('4.6')),
+          find.descendant(of: card, matching: find.text('4,6')),
           findsOneWidget,
         );
       });
@@ -3386,6 +3900,7 @@ void main() {
           await tester.pumpRoutedApp(
             router,
             overrides: <Object>[
+              clockProvider.overrideWithValue(_pinnedClock),
               slotRepositoryProvider.overrideWith((_) => fakeSlots),
               bookingRepositoryProvider.overrideWith((_) => bookings),
               publicMasterProfileProvider(_kMaster.id).overrideWith(
@@ -3396,7 +3911,7 @@ void main() {
           unawaited(router.push(RouteNames.bookingSlots, extra: args));
           await tester.pumpAndSettle();
 
-          final DateTime today = kyivToday(DateTime.now);
+          final DateTime today = kyivToday(_pinnedClock);
           await tester.tapCalendarDay(today.day);
           await tester.pumpAndSettle();
           await tester.tap(find.byKey(const Key('booking-summary-cta')));
@@ -3724,6 +4239,7 @@ void main() {
       await tester.pumpRoutedApp(
         router,
         overrides: <Object>[
+          clockProvider.overrideWithValue(_pinnedClock),
           slotRepositoryProvider.overrideWith((_) => fakeSlots),
           publicMasterProfileProvider(
             _kMaster.id,
@@ -3751,7 +4267,7 @@ void main() {
       // the next calendar day), taps an already-PAST disabled cell, and
       // fails deterministically. Mirrors the same fix in
       // `slot_picker_test.dart` / `salon_time_screen_test.dart`.
-      final DateTime today = kyivToday(DateTime.now);
+      final DateTime today = kyivToday(_pinnedClock);
       await tester.tapCalendarDay(today.day);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('booking-summary-cta')));

@@ -24,6 +24,15 @@ import 'package:beautica_mobile/core/icons/app_icon.dart';
 import 'package:beautica_mobile/core/icons/beautica_asset_icons.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/features/discovery/data/search_repository.dart';
+import 'package:beautica_mobile/features/discovery/data/search_repository_provider.dart';
+import 'package:beautica_mobile/features/discovery/domain/master_search_item.dart';
+import 'package:beautica_mobile/features/discovery/domain/salon_search_item.dart';
+import 'package:beautica_mobile/features/discovery/domain/search_filters.dart';
+import 'package:beautica_mobile/features/discovery/presentation/state/search_filters_controller.dart';
+import 'package:beautica_mobile/features/services/data/service_repository.dart';
+import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
+import 'package:beautica_mobile/features/shell/presentation/widgets/client_bottom_nav.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
 import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
@@ -38,6 +47,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/notification_bell_button.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -92,6 +102,152 @@ void main() {
       }
 
       handle.dispose();
+      harness.dispose();
+    });
+  });
+
+  group('search results (phase 761)', () {
+    Future<_ShellHarness> openResults(
+      WidgetTester tester,
+      _OneMasterSearch search,
+    ) async {
+      final harness = await _ShellHarness.boot(tester, search: search);
+      await harness.goBranch(kClientSearchBranch);
+      await tester.tap(find.byKey(const Key('search_show_masters_cta')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('client-search-results')), findsOneWidget);
+      return harness;
+    }
+
+    testWidgets('the bar is hidden on the results only: shown on the filters, '
+        'on a profile above them, and after back', (tester) async {
+      final harness = await openResults(tester, _OneMasterSearch());
+
+      expect(find.byType(ClientTopBar), findsNothing);
+      expect(find.byType(ClientBottomNav), findsOneWidget);
+
+      // i18n-finder-ok: fixture data
+      final Finder page = find.byKey(
+        const Key('client-search-results'),
+        skipOffstage: false,
+      );
+      final Rect before = tester.getRect(page);
+      // The page slides sideways under the profile; top and height must hold.
+      Future<void> expectStill() async {
+        for (int frame = 0; frame < 60; frame++) {
+          // fixed-wait-ok: samples every frame of the transition on purpose.
+          await tester.pump(const Duration(milliseconds: 16));
+          final Rect now = tester.getRect(page);
+          expect(now.top, before.top, reason: 'frame $frame');
+          expect(now.height, before.height, reason: 'frame $frame');
+        }
+      }
+
+      // i18n-finder-ok: fixture data
+      await tester.tap(find.text('Марія Іванюк'));
+      await expectStill();
+      await tester.pumpAndSettle();
+      expect(harness.topLocation, RouteNames.masterPublicProfile('m1'));
+      expect(find.byType(ClientTopBar, skipOffstage: false), findsNothing);
+
+      harness.router.pop();
+      await expectStill();
+      await tester.pumpAndSettle();
+      expect(find.byType(ClientTopBar), findsNothing);
+
+      await tester.tap(find.byKey(const Key('results_back_button')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('client-search-results')), findsNothing);
+      expect(find.byType(ClientTopBar), findsOneWidget);
+
+      harness.dispose();
+    });
+
+    testWidgets('a left-edge swipe closes the suggestions first, a second one '
+        'leaves the results (D19)', (tester) async {
+      final harness = await openResults(tester, _OneMasterSearch());
+      Future<void> swipe() async {
+        await tester.dragFrom(const Offset(4, 300), const Offset(300, 0));
+        await tester.pumpAndSettle();
+      }
+
+      await tester.enterText(
+        find.byKey(const Key('search_query_field')).last,
+        'ма',
+      );
+      // 1–2 letters open the overlay only on a search try (778 D3).
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('results_search_overlay')), findsOneWidget);
+
+      await swipe();
+      expect(find.byKey(const Key('results_search_overlay')), findsNothing);
+      expect(find.byKey(const Key('client-search-results')), findsOneWidget);
+      // Given up: the searched text (none here) is back (778 D10).
+      // i18n-finder-ok: the text this test typed.
+      expect(find.text('ма'), findsNothing);
+
+      await swipe();
+      expect(find.byKey(const Key('client-search-results')), findsNothing);
+      expect(harness.topLocation, RouteNames.clientSearch);
+
+      harness.dispose();
+    });
+
+    testWidgets('text, place and price changed on the results are on the '
+        'filters page, and go back to the results', (tester) async {
+      // Tall enough for the whole filters page, price section included.
+      await tester.binding.setSurfaceSize(const Size(800, 1600));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final _OneMasterSearch search = _OneMasterSearch();
+      final harness = await _ShellHarness.boot(tester, search: search);
+      await harness.goBranch(kClientSearchBranch);
+      final SearchFiltersController filters = harness.container.read(
+        searchFiltersControllerProvider.notifier,
+      );
+      filters.applyPlace(cityId: 'city-kyiv', cityName: 'Київ');
+      filters.setMaxPrice(1500);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('search_show_masters_cta')));
+      await tester.pumpAndSettle();
+      expect(search.searched.last.cityId, 'city-kyiv');
+      // i18n-finder-ok: fixture data
+      expect(find.text('Київ'), findsWidgets);
+
+      await tester.enterText(
+        find.byKey(const Key('search_query_field')).last,
+        'манікюр',
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('results_place_clear')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('results_filter_chip_price')));
+      await tester.pumpAndSettle();
+      expect(search.searched.last.query, 'манікюр');
+      expect(search.searched.last.cityId, isNull);
+      expect(search.searched.last.maxPrice, isNull);
+
+      await tester.tap(find.byKey(const Key('results_filter_button')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('search_query_field')))
+            .controller!
+            .text,
+        'манікюр',
+      );
+      // i18n-finder-ok: fixture data
+      expect(find.text('Київ'), findsNothing);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('search_price_max_field')))
+            .controller!
+            .text,
+        isEmpty,
+      );
+
       harness.dispose();
     });
   });
@@ -227,6 +383,61 @@ void main() {
 }
 
 // ---------------------------------------------------------------------------
+// Fake search — one master, records the filters of every search.
+// ---------------------------------------------------------------------------
+
+class _OneMasterSearch implements SearchRepository {
+  final List<SearchFilters> searched = <SearchFilters>[];
+
+  @override
+  Future<SearchPage<MasterSearchItem>> searchMasters({
+    required SearchFilters filters,
+    required int page,
+    int size = kSearchPageSize,
+    CancelToken? cancelToken,
+  }) async {
+    searched.add(filters);
+    return const SearchPage<MasterSearchItem>(
+      items: <MasterSearchItem>[
+        MasterSearchItem(
+          masterId: 'm1',
+          firstName: 'Марія',
+          lastName: 'Іванюк',
+          avatarUrl: null,
+          avgRating: 4.8,
+          reviewCount: 12,
+          cityLabel: 'Львів',
+          districtLabel: 'Центр',
+          minEffectivePrice: 600,
+          priceMax: null,
+          street: null,
+          buildingNo: null,
+          locationNote: null,
+          serviceNames: <String>[],
+          servicesLine: null,
+        ),
+      ],
+      page: 0,
+      totalPages: 1,
+      totalElements: 1,
+    );
+  }
+
+  @override
+  Future<SearchPage<SalonSearchItem>> searchSalons({
+    required SearchFilters filters,
+    required int page,
+    int size = kSearchPageSize,
+    CancelToken? cancelToken,
+  }) async => const SearchPage<SalonSearchItem>(
+    items: <SalonSearchItem>[],
+    page: 0,
+    totalPages: 1,
+    totalElements: 0,
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Harness — boots the real router as an authenticated CLIENT.
 // ---------------------------------------------------------------------------
 
@@ -237,9 +448,19 @@ class _ShellHarness {
   final ProviderContainer container;
   final GoRouter router;
 
-  static Future<_ShellHarness> boot(WidgetTester tester, {int? unread}) async {
+  static Future<_ShellHarness> boot(
+    WidgetTester tester, {
+    int? unread,
+    SearchRepository? search,
+  }) async {
     final container = makeTestContainer(
       overrides: [
+        if (search != null) ...[
+          searchRepositoryProvider.overrideWithValue(search),
+          approvedCategoriesProvider.overrideWith(
+            (ref) async => const <ServiceCategoryOption>[],
+          ),
+        ],
         if (unread != null)
           unreadNotificationsProvider.overrideWith(() => _FixedUnread(unread)),
         authProvider.overrideWith(() => _FixedAuthNotifier(_clientSession())),

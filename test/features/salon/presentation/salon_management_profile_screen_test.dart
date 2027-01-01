@@ -75,6 +75,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../helpers/bottom_bar_surface.dart';
 import '../../../helpers/fakes/fake_media_upload_repository.dart';
 import '../../../helpers/fakes/fake_salon_repository.dart';
 import '../../../helpers/test_container.dart';
@@ -632,6 +633,24 @@ void main() {
 
       expect(find.byKey(const Key('notifications-marker')), findsOneWidget);
     });
+  });
+
+  testWidgets('the scroll extent grows by the shell bar padding (phase 752)', (
+    tester,
+  ) async {
+    final repo = FakeSalonRepository(salon: _stubSalon);
+    await tester.pumpRoutedApp(_router(repo), overrides: _overrides(repo));
+    await tester.pumpAndSettle();
+    double extent() => tester
+        .stateList<ScrollableState>(find.byType(Scrollable))
+        .firstWhere((s) => s.position.axis == Axis.vertical)
+        .position
+        .maxScrollExtent;
+    final double before = extent();
+
+    await setBottomBarSlot(tester, kBottomBarSlot);
+
+    expect(extent() - before, closeTo(kBottomBarSlot, 0.01));
   });
 
   group('Команда tab', () {
@@ -1210,6 +1229,55 @@ void main() {
         expect(tester.takeException(), isNull);
       },
     );
+  });
+
+  group('«Послуги» tab — no booking buttons (phase 699)', () {
+    testWidgets('lists the service rows and no salon-service-book-*', (
+      tester,
+    ) async {
+      final repo = FakeSalonRepository(
+        salon: _stubSalon,
+        serviceCatalog: const <SalonServiceCategoryEntry>[
+          SalonServiceCategoryEntry(
+            category: 'NAILS',
+            displayName: 'Nails',
+            count: 2,
+            services: <SalonCatalogService>[
+              SalonCatalogService(
+                id: 'svc-a',
+                name: 'Перша',
+                durationLabel: '1 год',
+                priceDisplay: '500 ₴',
+              ),
+              SalonCatalogService(
+                id: 'svc-b',
+                name: 'Друга',
+                durationLabel: '1 год',
+                priceDisplay: '600 ₴',
+              ),
+            ],
+          ),
+        ],
+      );
+      await tester.pumpRoutedApp(_router(repo), overrides: _overrides(repo));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('salon-tab-2')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('salon-service-row-svc-a')), findsOneWidget);
+      expect(find.byKey(const Key('salon-service-row-svc-b')), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (Widget w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith(
+                'salon-service-book-',
+              ),
+        ),
+        findsNothing,
+      );
+    });
   });
 
   group('hero card rating star (mobile-qa gap-closure — Icon→RatingStar '
@@ -2761,7 +2829,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: master, matching: find.text('4.9')),
+        find.descendant(of: master, matching: find.text('4,9')),
         findsOneWidget,
       );
       expect(

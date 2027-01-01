@@ -6,11 +6,11 @@
 // approved results screen mixes master and salon cards in a single list.
 //
 // Pagination: masters and salons are paged INDEPENDENTLY (each endpoint has its
-// own page cursor + hasMore). The notifier merges each fetched page as
-// `[…masters, …salons]` appended to the running list. [loadMore] advances only
-// the endpoints that still have pages, guards against a double-fetch (an
-// in-flight [loadMore] is a no-op), and is a no-op once both endpoints are
-// exhausted.
+// own page cursor + hasMore). The two sorted streams are joined into ONE list by
+// the chosen sort (`mergeSearchResults`, phase 761 D14); cards whose place is not
+// certain yet are held back in the state. [loadMore] asks only the endpoint(s)
+// whose loaded cards ran out, guards against a double-fetch (an in-flight
+// [loadMore] is a no-op), and is a no-op once both endpoints are exhausted.
 //
 // The four AsyncValue states the screen renders map onto this notifier:
 //   • AsyncLoading (no data)        → first-page skeleton,
@@ -34,18 +34,28 @@
 // `StateError` and pump once; the build() future then completes with an error
 // on the first frame rather than lingering in seamless AsyncLoading.
 
+import 'dart:math' as math;
+
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter/foundation.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
+import '../../../core/errors/failures.dart';
+import '../../../core/media/rate_limit_retry.dart';
+import '../presentation/state/search_filters_controller.dart';
 import '../data/search_repository.dart';
 import '../data/search_repository_provider.dart';
 import '../domain/master_search_item.dart';
+import '../domain/merge_search_results.dart';
 import '../domain/salon_search_item.dart';
 import '../domain/search_filters.dart';
 import '../domain/search_result_item.dart';
 
 part 'search_results_notifier.g.dart';
+
+/// Phase 762 (D11) — wait before the one repeat of a busy dated search.
+const Duration kSearchBusyDefaultWait = Duration(seconds: 2);
+const Duration kSearchBusyMaxWait = Duration(seconds: 3);
 
 /// Immutable snapshot of the merged results list + paging cursors.
 @immutable
@@ -56,11 +66,23 @@ class SearchResultsState {
     required this.masterHasMore,
     required this.salonPage,
     required this.salonHasMore,
+    required this.masterTotal,
+    required this.salonTotal,
+    this.waitingMasters = const <MasterSearchItem>[],
+    this.waitingSalons = const <SalonSearchItem>[],
     this.isLoadingMore = false,
+    this.loadMoreFailed = false,
   });
 
   /// The merged master + salon results accumulated so far, in display order.
+  /// Only ever grows at the end.
   final List<SearchResultItem> items;
+
+  /// Loaded masters not shown yet: their place depends on the next salons page.
+  final List<MasterSearchItem> waitingMasters;
+
+  /// Loaded salons not shown yet: their place depends on the next masters page.
+  final List<SalonSearchItem> waitingSalons;
 
   /// Zero-based index of the last fetched masters page.
   final int masterPage;
@@ -74,30 +96,62 @@ class SearchResultsState {
   /// Whether `/search/salons` has another page beyond [salonPage].
   final bool salonHasMore;
 
+  /// `totalElements` of the newest masters answer.
+  final int masterTotal;
+
+  /// `totalElements` of the newest salons answer.
+  final int salonTotal;
+
   /// Whether a [SearchResultsNotifier.loadMore] fetch is currently in flight.
   /// The screen shows the bottom spinner while this is true.
   final bool isLoadingMore;
 
+  /// Whether the last next-page fetch failed. The screen then waits for a new
+  /// drag before it asks again.
+  final bool loadMoreFailed;
+
   /// Whether any endpoint still has a page to fetch.
   bool get hasMore => masterHasMore || salonHasMore;
 
+  /// How many masters and salons the search found: the sum of both totals,
+  /// never below the number of cards already loaded (held-back ones included).
+  int get totalFound => math.max(
+    masterTotal + salonTotal,
+    items.length + waitingMasters.length + waitingSalons.length,
+  );
+
   SearchResultsState copyWith({
     List<SearchResultItem>? items,
+    List<MasterSearchItem>? waitingMasters,
+    List<SalonSearchItem>? waitingSalons,
     int? masterPage,
     bool? masterHasMore,
     int? salonPage,
     bool? salonHasMore,
+    int? masterTotal,
+    int? salonTotal,
     bool? isLoadingMore,
+    bool? loadMoreFailed,
   }) {
     return SearchResultsState(
       items: items ?? this.items,
+      waitingMasters: waitingMasters ?? this.waitingMasters,
+      waitingSalons: waitingSalons ?? this.waitingSalons,
       masterPage: masterPage ?? this.masterPage,
       masterHasMore: masterHasMore ?? this.masterHasMore,
       salonPage: salonPage ?? this.salonPage,
       salonHasMore: salonHasMore ?? this.salonHasMore,
+      masterTotal: masterTotal ?? this.masterTotal,
+      salonTotal: salonTotal ?? this.salonTotal,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      loadMoreFailed: loadMoreFailed ?? this.loadMoreFailed,
     );
   }
+}
+
+/// Whether one step (a first or a next page) has used its one repeat (D12).
+class _BusyRepeat {
+  bool used = false;
 }
 
 /// Paged discovery results for a given [filters] set.
@@ -128,32 +182,99 @@ class SearchResultsNotifier extends _$SearchResultsNotifier {
     ref.onDispose(() {
       if (!token.isCancelled) token.cancel('search superseded');
     });
-    return _fetchFirstPage(filters, token);
+    final _BusyRepeat step = _BusyRepeat();
+    try {
+      return await _fetchFirstPage(filters, token, step);
+    } on ValidationFailure catch (failure) {
+      // Phase 762 (D7) — the change re-keys the search, so this member stays
+      // loading until it is disposed and no error flashes.
+      if (token.isCancelled || !_dropRefusedDate(filters, failure)) rethrow;
+      await token.whenCancel;
+      rethrow;
+    }
   }
 
-  /// Fetches page 0 of BOTH endpoints in parallel and merges them.
+  /// Phase 762 (D7, D13) — the server says the chosen day has passed (phone
+  /// clock is wrong): drops it. `false` when [failure] does not name a date of
+  /// [filters], or other days are chosen by now.
+  bool _dropRefusedDate(SearchFilters filters, ValidationFailure failure) {
+    final DateTime? from = filters.dateFrom;
+    final DateTime? to = filters.dateTo;
+    if (from == null || to == null) return false;
+    if (!failure.fieldErrors.containsKey('dateFrom') &&
+        !failure.fieldErrors.containsKey('dateTo')) {
+      return false;
+    }
+    return ref
+        .read(searchFiltersControllerProvider.notifier)
+        .dropRejectedDates(from, to);
+  }
+
+  /// Phase 762 (D11, D12) — runs one request pair; a busy dated search (503)
+  /// repeats that pair after `Retry-After`, once per [step] (a whole first page
+  /// or next page). A change or leaving disposes this member and cancels the
+  /// wait.
+  Future<T> _repeatOnceWhenBusy<T>(
+    CancelToken token,
+    _BusyRepeat step,
+    Future<T> Function() fetch,
+  ) async {
+    try {
+      return await fetch();
+    } on SearchBusyFailure catch (failure) {
+      if (step.used || token.isCancelled) rethrow;
+      step.used = true;
+      await cancellableRateLimitSleep(
+        _busyWait(failure.retryAfterSeconds),
+        token.whenCancel,
+      );
+      if (token.isCancelled) rethrow;
+      return fetch();
+    }
+  }
+
+  static Duration _busyWait(int? seconds) => seconds == null || seconds <= 0
+      ? kSearchBusyDefaultWait
+      : Duration(seconds: math.min(seconds, kSearchBusyMaxWait.inSeconds));
+
+  /// Fetches page 0 of BOTH endpoints in parallel and joins them.
   Future<SearchResultsState> _fetchFirstPage(
     SearchFilters filters,
     CancelToken cancelToken,
+    _BusyRepeat step,
   ) async {
     final SearchRepository repo = ref.read(searchRepositoryProvider);
-    final results = await Future.wait(<Future<dynamic>>[
-      repo.searchMasters(filters: filters, page: 0, cancelToken: cancelToken),
-      repo.searchSalons(filters: filters, page: 0, cancelToken: cancelToken),
-    ]);
+    final results = await _repeatOnceWhenBusy(
+      cancelToken,
+      step,
+      () => Future.wait(<Future<dynamic>>[
+        repo.searchMasters(filters: filters, page: 0, cancelToken: cancelToken),
+        repo.searchSalons(filters: filters, page: 0, cancelToken: cancelToken),
+      ]),
+    );
     final masters = results[0] as SearchPage<MasterSearchItem>;
     final salons = results[1] as SearchPage<SalonSearchItem>;
 
-    return SearchResultsState(
-      items: _merge(masters.items, salons.items),
-      masterPage: 0,
-      masterHasMore: masters.hasMore,
-      salonPage: 0,
-      salonHasMore: salons.hasMore,
+    final SearchResultsState first = _join(
+      SearchResultsState(
+        items: const <SearchResultItem>[],
+        masterPage: 0,
+        masterHasMore: masters.hasMore,
+        salonPage: 0,
+        salonHasMore: salons.hasMore,
+        masterTotal: masters.totalElements,
+        salonTotal: salons.totalElements,
+      ),
+      masters.items,
+      salons.items,
     );
+    // An empty page of one kind with more behind it would leave no card at all
+    // on screen, and nothing to scroll: go on as a next page does.
+    if (first.items.isNotEmpty || !first.hasMore || !ref.mounted) return first;
+    return _nextCards(first, cancelToken, step);
   }
 
-  /// Appends the next page from whichever endpoint(s) still have one.
+  /// Appends the next cards.
   ///
   /// No-op when: the notifier has no data yet (still loading / errored), a
   /// load-more is already in flight, or both endpoints are exhausted.
@@ -165,79 +286,120 @@ class SearchResultsNotifier extends _$SearchResultsNotifier {
 
     // Flag the in-flight load WITHOUT flipping the whole provider to
     // AsyncLoading (we keep the current data on screen + show a bottom spinner).
-    state = AsyncData(current.copyWith(isLoadingMore: true));
+    state = AsyncData(
+      current.copyWith(isLoadingMore: true, loadMoreFailed: false),
+    );
 
-    final SearchRepository repo = ref.read(searchRepositoryProvider);
     // Same token as the first page: a pop mid-pagination aborts the next-page
     // fetch too, instead of paying for a page nobody will ever see.
-    final CancelToken? token = _cancelToken;
+    final CancelToken token = _cancelToken!;
 
     try {
-      final int nextMasterPage = current.masterPage + 1;
-      final int nextSalonPage = current.salonPage + 1;
+      final SearchResultsState next = await _nextCards(
+        current.copyWith(loadMoreFailed: false),
+        token,
+        _BusyRepeat(),
+      );
+      // The notifier can be disposed (screen popped, filters re-keyed) while a
+      // page is in flight — which cancellation makes the COMMON case. Writing
+      // `state` on a disposed element throws; a cancelled token also means a
+      // rebuilt search owns `state` now.
+      if (!ref.mounted || token.isCancelled) return;
+      state = AsyncData(next);
+    } catch (error) {
+      // A failed load-more must not blow away the already-rendered list (that is
+      // the first-page error state's job). Just clear the spinner and keep the
+      // cards, the held-back ones and the page cursors, so a new drag retries.
+      //
+      // A CANCELLED load-more lands here too; there is nothing to render.
+      if (!ref.mounted || token.isCancelled) return;
+      // Phase 762 (D12) — a refused date: the new search replaces this list, so
+      // the spinner stays and the page is not marked failed.
+      if (error is ValidationFailure && _dropRefusedDate(filters, error)) {
+        return;
+      }
+      state = AsyncData(
+        current.copyWith(isLoadingMore: false, loadMoreFailed: true),
+      );
+    }
+  }
 
-      final results = await Future.wait(<Future<dynamic>>[
-        if (current.masterHasMore)
-          repo.searchMasters(
-            filters: filters,
-            page: nextMasterPage,
-            cancelToken: token,
-          )
-        else
-          Future<SearchPage<MasterSearchItem>?>.value(null),
-        if (current.salonHasMore)
-          repo.searchSalons(
-            filters: filters,
-            page: nextSalonPage,
-            cancelToken: token,
-          )
-        else
-          Future<SearchPage<SalonSearchItem>?>.value(null),
-      ]);
-      // The notifier can be disposed (screen popped, filters re-keyed) while the
-      // page is in flight — which cancellation now makes the COMMON case, not a
-      // rare race. Writing `state` on a disposed element throws, so bail out.
-      if (!ref.mounted) return;
+  /// Requests the next page of whichever endpoint(s) ran out of loaded cards,
+  /// until a new card can be shown or there are no more pages.
+  Future<SearchResultsState> _nextCards(
+    SearchResultsState from,
+    CancelToken token,
+    _BusyRepeat step,
+  ) async {
+    final SearchRepository repo = ref.read(searchRepositoryProvider);
+    SearchResultsState at = from.copyWith(isLoadingMore: false);
+    while (at.hasMore) {
+      final bool askMasters = at.masterHasMore && at.waitingMasters.isEmpty;
+      final bool askSalons = at.salonHasMore && at.waitingSalons.isEmpty;
+      if (!askMasters && !askSalons) break;
+
+      final results = await _repeatOnceWhenBusy(
+        token,
+        step,
+        () => Future.wait(<Future<dynamic>>[
+          if (askMasters)
+            repo.searchMasters(
+              filters: filters,
+              page: at.masterPage + 1,
+              cancelToken: token,
+            )
+          else
+            Future<SearchPage<MasterSearchItem>?>.value(null),
+          if (askSalons)
+            repo.searchSalons(
+              filters: filters,
+              page: at.salonPage + 1,
+              cancelToken: token,
+            )
+          else
+            Future<SearchPage<SalonSearchItem>?>.value(null),
+        ]),
+      );
+      if (!ref.mounted || token.isCancelled) break;
 
       final masters = results[0] as SearchPage<MasterSearchItem>?;
       final salons = results[1] as SearchPage<SalonSearchItem>?;
 
-      final List<SearchResultItem> appended = _merge(
+      at = _join(
+        at.copyWith(
+          masterPage: masters != null ? at.masterPage + 1 : null,
+          masterHasMore: masters?.hasMore,
+          salonPage: salons != null ? at.salonPage + 1 : null,
+          salonHasMore: salons?.hasMore,
+          masterTotal: masters?.totalElements,
+          salonTotal: salons?.totalElements,
+        ),
         masters?.items ?? const <MasterSearchItem>[],
         salons?.items ?? const <SalonSearchItem>[],
       );
-
-      state = AsyncData(
-        current.copyWith(
-          items: <SearchResultItem>[...current.items, ...appended],
-          masterPage: masters != null ? nextMasterPage : current.masterPage,
-          masterHasMore: masters?.hasMore ?? current.masterHasMore,
-          salonPage: salons != null ? nextSalonPage : current.salonPage,
-          salonHasMore: salons?.hasMore ?? current.salonHasMore,
-          isLoadingMore: false,
-        ),
-      );
-    } catch (_) {
-      // A failed load-more must not blow away the already-rendered list (that is
-      // the first-page error state's job). Just clear the spinner and keep the
-      // current page so the user can scroll to retry the next page.
-      //
-      // A CANCELLED load-more lands here too; there is nothing to render, so the
-      // mounted guard short-circuits before touching `state`.
-      if (!ref.mounted) return;
-      state = AsyncData(current.copyWith(isLoadingMore: false));
+      if (at.items.length > from.items.length) break;
     }
+    return at;
   }
 
-  /// Merges a master page and a salon page into the display order:
-  /// masters first, then salons (matching the approved preview's grouping).
-  List<SearchResultItem> _merge(
+  /// [at] with the newly fetched cards joined in behind the held-back ones.
+  SearchResultsState _join(
+    SearchResultsState at,
     List<MasterSearchItem> masters,
     List<SalonSearchItem> salons,
   ) {
-    return <SearchResultItem>[
-      for (final MasterSearchItem m in masters) MasterResultItem(m),
-      for (final SalonSearchItem s in salons) SalonResultItem(s),
-    ];
+    final MergedSearchResults merged = mergeSearchResults(
+      shown: at.items,
+      masters: <MasterSearchItem>[...at.waitingMasters, ...masters],
+      salons: <SalonSearchItem>[...at.waitingSalons, ...salons],
+      masterHasMore: at.masterHasMore,
+      salonHasMore: at.salonHasMore,
+      sort: filters.sort,
+    );
+    return at.copyWith(
+      items: <SearchResultItem>[...at.items, ...merged.appended],
+      waitingMasters: merged.waitingMasters,
+      waitingSalons: merged.waitingSalons,
+    );
   }
 }

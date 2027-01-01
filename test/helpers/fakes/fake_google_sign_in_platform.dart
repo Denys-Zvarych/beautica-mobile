@@ -13,6 +13,10 @@ class FakeGoogleSignInPlatform extends GoogleSignInPlatform
   final List<InitParameters> inits = <InitParameters>[];
   int signOutCalls = 0;
   int disconnectCalls = 0;
+  int authenticateCalls = 0;
+
+  /// When set, `authenticate` throws it (a sheet that fails).
+  Object? authenticateError;
 
   final List<Completer<void>> _holds = <Completer<void>>[];
   Object? _nextInitError;
@@ -44,6 +48,9 @@ class FakeGoogleSignInPlatform extends GoogleSignInPlatform
   Future<AuthenticationResults> authenticate(
     AuthenticateParameters params,
   ) async {
+    authenticateCalls++;
+    final Object? error = authenticateError;
+    if (error != null) throw error;
     final String? nonce = inits.isEmpty ? null : inits.last.nonce;
     return AuthenticationResults(
       user: const GoogleSignInUserData(email: 'fake@example.com', id: 'sub-1'),

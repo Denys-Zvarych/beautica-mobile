@@ -29,6 +29,8 @@ import 'package:beautica_mobile/features/schedule/presentation/schedule_range.da
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
+import 'package:beautica_mobile/shared/time/client_booking_horizon.dart';
+import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
 import 'package:beautica_mobile/shared/widgets/destructive_action.dart'
     show QuietAction;
@@ -45,10 +47,6 @@ import '../../../core/theme/velvet_geometry.dart';
 import '../../../core/theme/velvet_text.dart';
 
 const String _tag = 'feature.booking.addhours';
-
-/// How far ahead (days) a day-off day stays tappable on the date step —
-/// the design's "≤ 180 days".
-const int kAddHoursHorizonDays = 180;
 
 /// What the provider's merged schedule says about one day.
 enum AddHoursDayKind {
@@ -87,8 +85,16 @@ ScheduleScope addHoursScopeFor(BookingSlotPickerArgs args, {UserRole? role}) {
   return ScheduleScope.salonMaster(salonId: salonId, masterId: args.masterId);
 }
 
-/// The month range the date/time steps watch for [day].
-ScheduleRange addHoursMonthRange(DateTime day) => ScheduleRange.month(day);
+/// The month range the date/time steps watch for [day], ending no later than
+/// [lastDay] (the last bookable day): the backend refuses a read that reaches
+/// past today + 2 years. Every reader and refresher of one month must pass the
+/// same [lastDay], or they stop sharing a cache key.
+ScheduleRange addHoursMonthRange(DateTime day, DateTime lastDay) {
+  final ScheduleRange month = ScheduleRange.month(day);
+  return lastDay.isBefore(month.to)
+      ? ScheduleRange(from: month.from, to: lastDay)
+      : month;
+}
 
 /// Finds [day] in a resolved effective-days list, or `null`.
 EffectiveDay? effectiveDayFor(List<EffectiveDay>? days, DateTime day) {
@@ -183,7 +189,10 @@ Future<int?> showAddHoursEditor({
   EffectiveDay? knownDay,
 }) async {
   final AppLocalizations l10n = AppLocalizations.of(context);
-  final ScheduleRange range = addHoursMonthRange(day);
+  final ScheduleRange range = addHoursMonthRange(
+    day,
+    clientBookingLastDay(kyivToday(ref.read(clockProvider))),
+  );
 
   EffectiveDay? effective = knownDay;
   if (effective == null) {
@@ -262,7 +271,15 @@ Future<bool> runAddHoursFlow({
   // (availability-aware mode) — `working_days_notifier.dart`'s phase-341
   // keepAlive only opens for `serviceIds == null` queries, so this family
   // member is never keepAlive-pinned.
-  ref.invalidate(workingDaysProvider(workingDaysQueryFor(args, day)));
+  ref.invalidate(
+    workingDaysProvider(
+      workingDaysQueryFor(
+        args,
+        day,
+        notAfter: clientBookingLastDay(kyivToday(ref.read(clockProvider))),
+      ),
+    ),
+  );
   await ref
       .read(slotPickerProvider.notifier)
       .loadSlots(

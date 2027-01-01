@@ -5,7 +5,7 @@ description: "Beautica — beauty services booking platform (Flutter app)"
 publish_to: 'none'
 
 # Version: 1.0.0+1 — bumped via Phase 11.6 release discipline.
-version: 1.17.1+23
+version: 1.18.0+24
 
 environment:
   sdk: ^3.11.5
@@ -213,7 +213,7 @@ dependencies:
   # disk cache's metadata store. flutter_cache_manager and http are pinned here
   # (not just left transitive) because `depend_on_referenced_packages` requires a
   # direct import to be a declared direct dependency.
-  flutter_cache_manager: ^3.4.1
+  flutter_cache_manager: ^3.4.8
   http: ^1.6.0
   package_info_plus: ^9.0.1
   firebase_app_check: 0.4.8

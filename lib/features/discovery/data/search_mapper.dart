@@ -15,8 +15,8 @@
 //   - Price fields are delivered as `num?`; converted to `double?` via
 //     `.toDouble()`. No divide-by-100 (the backend sends currency units, not
 //     kopecks).
-//   - `SalonSearchResult` exposes NO avgRating field, so the salon mapper always
-//     sets [SalonSearchItem.avgRating] to null (see model doc).
+//   - A salon's `avgRating` / `reviewCount` stay null when the DTO omits them.
+//   - `photos` / `photoCount` fall back to none / 0 (phase 759).
 //
 // Pure translation classes — no network calls, no state. Call only from
 // [HttpSearchRepository].
@@ -27,6 +27,8 @@ import 'package:beautica_api/beautica_api.dart';
 import 'package:flutter/foundation.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
+import 'package:beautica_mobile/core/media/portfolio/portfolio_photo_mapper.dart';
 import 'package:beautica_mobile/shared/formatters/address_lines.dart';
 import 'package:beautica_mobile/shared/util/sanitize_display_text.dart';
 
@@ -74,6 +76,36 @@ String? _formatAddressLine(String? street, String? buildingNo, String? note) {
   return n.isEmpty ? streetLine : '$streetLine$kServiceNamesSeparator$n';
 }
 
+/// A provider-authored label without bidi / zero-width characters.
+String? _label(String? value) =>
+    value == null ? null : sanitizeDisplayText(value);
+
+/// Provider-authored service names without bidi / zero-width characters; a
+/// name with nothing left is dropped.
+List<String> _names(Iterable<String>? names) =>
+    List<String>.unmodifiable(<String>[
+      for (final String name in names ?? const <String>[])
+        if (sanitizeDisplayText(name) case final String clean
+            when clean.trim().isNotEmpty)
+          clean,
+    ]);
+
+/// Phase 759 — the card's work photos; a server without the field gives none.
+/// Phase 760 — one photo per id (the id names its key and Hero tag).
+List<PortfolioPhoto> _cardPhotos(Iterable<SearchCardPhoto>? dtos) {
+  if (dtos == null) return const <PortfolioPhoto>[];
+  final Set<String> ids = <String>{};
+  return List<PortfolioPhoto>.unmodifiable(
+    PortfolioPhotoMapper.fromSearchCards(
+      dtos,
+    ).where((PortfolioPhoto p) => ids.add(p.id)),
+  );
+}
+
+/// The total portfolio size, never below the number of photos at hand.
+int _photoCount(int? total, List<PortfolioPhoto> photos) =>
+    total == null || total < photos.length ? photos.length : total;
+
 /// Translates [MasterSearchResult] DTOs into the domain [MasterSearchItem].
 abstract final class MasterSearchMapper {
   static const _tag = 'feature.discovery.mapper';
@@ -100,26 +132,28 @@ abstract final class MasterSearchMapper {
     // entries, custom-preferred). The generated builtSet is defensively
     // null-coalesced to const [] so a stale/omitting payload still yields a
     // card with no service line rather than a crash.
-    final List<String> serviceNames =
-        dto.serviceNames?.toList(growable: false) ?? const <String>[];
+    final List<String> serviceNames = _names(dto.serviceNames);
 
     // Matched service names (≤3) are populated by the backend ONLY when the
     // search carried a `serviceTypeSlugs` filter; otherwise the list is empty
     // and the pre-joined line stays null (the card falls back to serviceNames).
-    final List<String> matchedServiceNames =
-        dto.matchedServiceNames?.toList(growable: false) ?? const <String>[];
+    final List<String> matchedServiceNames = _names(dto.matchedServiceNames);
+
+    final List<PortfolioPhoto> photos = _cardPhotos(dto.photos);
 
     return MasterSearchItem(
+      photos: photos,
+      photoCount: _photoCount(dto.photoCount, photos),
       isFavorite: dto.isFavorite ?? false,
       masterId: id,
-      firstName: dto.firstName ?? '',
-      lastName: dto.lastName ?? '',
+      firstName: sanitizeDisplayText(dto.firstName ?? ''),
+      lastName: sanitizeDisplayText(dto.lastName ?? ''),
       avatarUrl: dto.avatarUrl,
       // Per phase doc: default a missing/null rating to 0.0 (not null).
       avgRating: dto.avgRating ?? 0.0,
       reviewCount: dto.reviewCount,
-      cityLabel: dto.cityLabel,
-      districtLabel: dto.districtLabel,
+      cityLabel: _label(dto.cityLabel),
+      districtLabel: _label(dto.districtLabel),
       minEffectivePrice: dto.minEffectivePrice?.toDouble(),
       priceMax: dto.priceMax?.toDouble(),
       street: dto.street,
@@ -156,8 +190,6 @@ abstract final class SalonSearchMapper {
   /// Maps a single [SalonSearchResult] DTO to [SalonSearchItem].
   ///
   /// Throws [ServerFailure] (statusCode `null`) when [dto.salonId] is absent.
-  /// [SalonSearchItem.avgRating] is always mapped to `null` — the DTO does not
-  /// carry an avgRating field.
   static SalonSearchItem fromDto(SalonSearchResult dto) {
     final id = dto.salonId;
     if (id == null || id.isEmpty) {
@@ -174,24 +206,27 @@ abstract final class SalonSearchMapper {
     // Backend contract: serviceNames is always present ([] when none, ≤3
     // entries). Defensively null-coalesced so a stale/omitting payload still
     // yields a card with no service line rather than a crash.
-    final List<String> serviceNames =
-        dto.serviceNames?.toList(growable: false) ?? const <String>[];
+    final List<String> serviceNames = _names(dto.serviceNames);
 
     // Matched service names (≤3) are populated by the backend ONLY when the
     // search carried a `serviceTypeSlugs` filter; otherwise the list is empty
     // and the pre-joined line stays null (the card falls back to serviceNames).
-    final List<String> matchedServiceNames =
-        dto.matchedServiceNames?.toList(growable: false) ?? const <String>[];
+    final List<String> matchedServiceNames = _names(dto.matchedServiceNames);
+
+    final List<PortfolioPhoto> photos = _cardPhotos(dto.photos);
 
     return SalonSearchItem(
+      photos: photos,
+      photoCount: _photoCount(dto.photoCount, photos),
+      reviewCount: dto.reviewCount,
       isFavorite: dto.isFavorite ?? false,
       salonId: id,
-      name: dto.name ?? '',
+      name: sanitizeDisplayText(dto.name ?? ''),
       avatarUrl: dto.avatarUrl,
-      // SalonSearchResult does not expose avgRating; never invent one.
-      avgRating: null,
-      cityLabel: dto.cityLabel,
-      districtLabel: dto.districtLabel,
+      // Null (not 0.0) when the server sends none; never invent one.
+      avgRating: dto.avgRating?.toDouble(),
+      cityLabel: _label(dto.cityLabel),
+      districtLabel: _label(dto.districtLabel),
       priceMin: dto.priceMin?.toDouble(),
       priceMax: dto.priceMax?.toDouble(),
       street: dto.street,

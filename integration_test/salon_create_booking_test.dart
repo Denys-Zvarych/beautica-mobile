@@ -132,6 +132,7 @@ import 'package:beautica_mobile/features/salon/presentation/salon_bookings_scree
 import 'package:beautica_mobile/features/salon/presentation/salon_shell_screen.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart'
     show initBeauticaTimeZones;
@@ -139,6 +140,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:network_image_mock/network_image_mock.dart';
 
 import '../test/helpers/pump_app.dart';
+import '../test/helpers/velvet_snack_matchers.dart';
 import 'support/app_harness.dart';
 import 'support/add_booking.dart';
 
@@ -677,6 +679,67 @@ void main() {
       salonId: FakeBackend.kAdminSalonId,
     ),
   );
+
+  testWidgets('a refused salon booking (409): the whole error box sits above '
+      'the button', (tester) async {
+    await mockNetworkImagesFor(() async {
+      final FakeBackend fb = FakeBackend()
+        ..currentRole = UserRole.salonOwner
+        ..salonBoardBookings = <Map<String, dynamic>>[];
+      await _loginAndOpenWizard(tester, fb, UserRole.salonOwner);
+      // The fake bakes a route's status in at registration, so the refusal is
+      // raised ahead of it, on the real error-mapping chain.
+      int refused = 0;
+      fb.dio.interceptors.insert(
+        0,
+        InterceptorsWrapper(
+          onRequest: (RequestOptions o, RequestInterceptorHandler handler) {
+            if (o.method != 'POST' || !o.path.endsWith('/bookings')) {
+              return handler.next(o);
+            }
+            refused++;
+            handler.reject(
+              DioException.badResponse(
+                statusCode: 409,
+                requestOptions: o,
+                response: Response<dynamic>(requestOptions: o, statusCode: 409),
+              ),
+              true,
+            );
+          },
+        ),
+      );
+      await _selectThreeServices(tester);
+      await _pickDate(tester);
+      await _expandAndPickSlot(tester);
+      final Finder cta = find.byKey(
+        const Key('salon-create-booking-submit-cta'),
+      );
+      await AppHarness.pumpUntilFound(tester, cta);
+
+      await tester.tap(cta);
+      await AppHarness.settle(tester);
+
+      expect(refused, 1);
+      final Finder box = find.byKey(
+        const Key('master-create-booking-submit-error'),
+      );
+      final AppLocalizations l10n = AppLocalizations.of(tester.element(box));
+      expect(
+        find.descendant(
+          of: box,
+          matching: find.text(l10n.errMasterBookingDuplicate),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.getRect(box).bottom,
+        lessThanOrEqualTo(tester.getRect(cta).top),
+      );
+      expect(tester.takeException(), isNull);
+      await pumpPastVelvetSnack(tester, hasAction: true);
+    });
+  });
 
   /// M560 — the real add-hours path for SALON_OWNER on a day NO master is free.
   /// `master-aaa` and `master-ggg` are both day-off on [_kGreyDay] (roster

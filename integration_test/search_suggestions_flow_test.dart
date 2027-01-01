@@ -43,13 +43,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../test/helpers/overflow_guard.dart';
+import '../test/helpers/field_focus.dart';
 import 'support/app_harness.dart';
 
 const Key _queryField = Key('search_query_field');
 const Key _suggestionList = Key('search_suggestion_list');
 const Key _nailServiceRow = Key('search_suggestion_service_nail-extension');
 const Key _settlementField = Key('search_city_value');
-const Key _settlementClear = Key('select-field-clear');
+const Key _settlementClear = Key('search_settlement_clear');
 
 void main() {
   ensureE2eBinding();
@@ -196,6 +197,8 @@ void main() {
         fieldKey: _settlementField,
       );
       await settleSuggestions(tester);
+      // Back to the box, so the rows under it are built.
+      await AppHarness.scrollFilterFieldIntoView(tester, _queryField);
 
       expect(
         find.byKey(_nailServiceRow),
@@ -212,8 +215,13 @@ void main() {
       );
 
       // ── (3) Clear the place → national → the row is back ────────────────
+      // The closed sheet gives the query field no focus back (778 D9), so the
+      // page is not scrolled for us.
+      await AppHarness.scrollFilterFieldIntoView(tester, _settlementClear);
       await tester.tap(find.byKey(_settlementClear));
       await settleSuggestions(tester);
+      // Back to the box, so the rows under it are built.
+      await AppHarness.scrollFilterFieldIntoView(tester, _queryField);
 
       expect(
         find.byKey(_nailServiceRow),
@@ -244,7 +252,8 @@ void main() {
     // category, seeded by the fake backend's
     // `/service-categories/approved`) renders as an INSTANT local row.
     await AppHarness.scrollFilterFieldIntoView(tester, _queryField);
-    await tester.enterText(find.byKey(_queryField), 'бров');
+    // Two letters are enough for a suggestion, with no error (778 D3).
+    await tester.enterText(find.byKey(_queryField), 'бр');
     await tester.pump();
 
     const Key browsCategoryRow = Key('search_suggestion_category_BROWS');
@@ -255,7 +264,7 @@ void main() {
     );
 
     // Settle past the debounce too — the fake backend's own answer for
-    // «бров» echoes the SAME category (see fake_backend.dart), so the row
+    // «бр» echoes the SAME category (see fake_backend.dart), so the row
     // is still there either way; this also proves the server round trip
     // itself doesn't wipe it.
     await settleSuggestions(tester);
@@ -291,6 +300,11 @@ void main() {
 
     await tester.tap(find.byKey(const Key('results_back_button')));
     await settleResults(tester);
+    // Unfocused, the field is no longer kept alive off screen.
+    await AppHarness.scrollFilterFieldIntoView(tester, _queryField);
+    // The keyboard does not come back after «Назад» (778 D9).
+    expect(fieldHasFocus(tester, find.byKey(_queryField)), isFalse);
+    expect(tester.testTextInput.isVisible, isFalse);
     expect(
       tester.widget<TextField>(find.byKey(_queryField)).controller!.text,
       'Брови',
@@ -333,14 +347,7 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('search_service_type_BROWS')));
       await AppHarness.settle(tester);
-      await AppHarness.scrollFilterFieldIntoView(
-        tester,
-        const Key('search_service_chip_BROW_CORRECTION'),
-      );
-      await tester.tap(
-        find.byKey(const Key('search_service_chip_BROW_CORRECTION')),
-      );
-      await AppHarness.settle(tester);
+      await AppHarness.pickSearchServices(tester, <String>['BROW_CORRECTION']);
 
       final container = containerOf(tester);
       expect(

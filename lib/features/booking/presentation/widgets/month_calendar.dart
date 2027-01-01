@@ -257,7 +257,7 @@ class MonthCalendar extends StatelessWidget {
   /// M559 (additive, default `null`) — a day for which [isAvailable] is `false`
   /// but this returns `true` keeps the EXACT unavailable face (faint number,
   /// same semantics state) while its tap reaches [onSelectDay]. The provider
-  /// walk-in flow passes "day off / no schedule, not past, within 180 days"
+  /// walk-in flow passes "day off / no schedule, not past, within `clientBookingLastDay`"
   /// so such a day can open the add-hours popup. `null` (every other caller)
   /// leaves behaviour unchanged. Unlike [allowTapOnUnavailable] it does not
   /// switch the number to `textSecondary`: the approved design keeps it faint.

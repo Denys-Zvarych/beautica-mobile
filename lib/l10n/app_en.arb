@@ -3915,6 +3915,7 @@
   "@searchFieldHint": {
     "description": "Placeholder text in the free-text search field on the Пошук screen."
   },
+  "searchResultsFieldHint": "Master or service",
   "searchQueryMinLengthHint": "Enter at least 3 characters",
   "@searchQueryMinLengthHint": {
     "description": "The backend's own envelope message for a below-minimum `q`. Copy must match the backend's envelope message exactly — do NOT reword it to match the client-side error line (that is searchQueryMinLengthError). Retained for surfaces that echo the server message verbatim."
@@ -3955,14 +3956,6 @@
   "@searchDistrictPlaceholder": {
     "description": "Placeholder shown in the district-select row before a district is chosen; signals the field is optional."
   },
-  "searchDistrictDisabledHint": "Choose a city first",
-  "@searchDistrictDisabledHint": {
-    "description": "Helper line under the disabled district row prompting the user to pick a city first."
-  },
-  "searchDistrictNoneHint": "This city has no districts",
-  "@searchDistrictNoneHint": {
-    "description": "Helper line under the disabled district row when the chosen city has no districts."
-  },
   "searchServiceTypeLabel": "Service type",
   "@searchServiceTypeLabel": {
     "description": "Label above the service-type tile grid on the Пошук screen."
@@ -3988,6 +3981,30 @@
       "count": {
         "type": "int",
         "example": "2"
+      }
+    }
+  },
+  "searchServicesPlaceholder": "Choose services",
+  "@searchServicesPlaceholder": {
+    "description": "Services row of the search filter page with none chosen."
+  },
+  "searchServicesMultiHint": "You can choose several",
+  "@searchServicesMultiHint": {
+    "description": "Subtitle of the services sheet."
+  },
+  "searchServicesDone": "Done",
+  "@searchServicesDone": {
+    "description": "Button that closes the services sheet."
+  },
+  "searchServicesSelectedNames": "{count} selected: {names}",
+  "@searchServicesSelectedNames": {
+    "description": "Services row with two or more services chosen.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
       }
     }
   },
@@ -4030,14 +4047,6 @@
   "searchPriceAny": "any",
   "@searchPriceAny": {
     "description": "Price readout when the slider is at the ceiling — no upper price bound."
-  },
-  "searchPriceMin": "0 ₴",
-  "@searchPriceMin": {
-    "description": "Left end label under the price slider (minimum)."
-  },
-  "searchPriceMax": "20000+ ₴",
-  "@searchPriceMax": {
-    "description": "Right end label under the price slider (ceiling and above)."
   },
   "searchPriceFrom": "from {price} ₴",
   "@searchPriceFrom": {
@@ -4091,13 +4100,23 @@
   "@searchClearFilters": {
     "description": "Secondary reset action on the Пошук screen — clears category, service, price and query filters back to the prefilled baseline while keeping the location prefilled from the client's saved profile. Shown only when at least one clearable filter is active."
   },
-  "searchResultsTitle": "Results",
-  "@searchResultsTitle": {
-    "description": "App-bar title of the discovery results screen."
-  },
   "searchResultsComingSoon": "The list of masters will appear here soon.",
   "@searchResultsComingSoon": {
     "description": "Placeholder copy on the discovery results screen until the real paged list ships."
+  },
+  "searchResultsPlacePlaceholder": "Where?",
+  "searchResultsDatePlaceholder": "When?",
+  "searchSortShortRatingDesc": "By rating",
+  "searchSortShortPriceAsc": "Cheapest",
+  "searchSortShortPriceDesc": "Priciest",
+  "searchSortShortReviewsDesc": "By reviews",
+  "searchResultsFound": "{count, plural, one{{count} result found} other{{count} results found}}",
+  "@searchResultsFound": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "searchResultsBack": "Back",
   "@searchResultsBack": {
@@ -4123,6 +4142,84 @@
   "searchResultsEditFilters": "Edit filters",
   "@searchResultsEditFilters": {
     "description": "Button on the empty results state that re-opens the search filter controls."
+  },
+  "searchDateEmptyHint": "Pick a day or a period",
+  "@searchDateEmptyHint": {
+    "description": "Hint under the title of the search date sheet while nothing is chosen."
+  },
+  "searchDateApply": "Apply",
+  "@searchDateApply": {
+    "description": "Confirm button of the search date sheet."
+  },
+  "searchDateReset": "Reset",
+  "@searchDateReset": {
+    "description": "Clear button of the search date sheet."
+  },
+  "searchResultsEmptyDay": "Nobody was found on this day. Try another day or change your search",
+  "@searchResultsEmptyDay": {
+    "description": "Empty search results with one day chosen."
+  },
+  "searchResultsEmptyPeriod": "Nobody was found on these days. Try other days or change your search",
+  "@searchResultsEmptyPeriod": {
+    "description": "Empty search results with a period chosen."
+  },
+  "searchResultsRemoveDate": "Remove the date",
+  "@searchResultsRemoveDate": {
+    "description": "Main button of the empty results state with a date chosen."
+  },
+  "searchRatingLabel": "Rating",
+  "@searchRatingLabel": {
+    "description": "Title of the rating section on the search filter page."
+  },
+  "searchRatingAny": "Any",
+  "@searchRatingAny": {
+    "description": "Rating choice that sets no floor."
+  },
+  "searchRatingFrom": "from {rating}",
+  "@searchRatingFrom": {
+    "description": "Rating floor choice on the filter page; rating is a formatted number.",
+    "placeholders": {
+      "rating": {
+        "type": "String"
+      }
+    }
+  },
+  "searchRatingChip": "Rating from {rating}",
+  "@searchRatingChip": {
+    "description": "Clearable rating chip in the results header; rating is a formatted number.",
+    "placeholders": {
+      "rating": {
+        "type": "String"
+      }
+    }
+  },
+  "searchResultsEmptyRating": "New masters and salons have no reviews yet. Try without the rating",
+  "@searchResultsEmptyRating": {
+    "description": "Empty search results with a rating chosen and no date."
+  },
+  "searchResultsEmptyRatingDay": "Try without the rating or another day",
+  "@searchResultsEmptyRatingDay": {
+    "description": "Empty search results with a rating and one day chosen."
+  },
+  "searchResultsEmptyRatingPeriod": "Try without the rating or other days",
+  "@searchResultsEmptyRatingPeriod": {
+    "description": "Empty search results with a rating and a period chosen."
+  },
+  "searchResultsRemoveRating": "Remove the rating",
+  "@searchResultsRemoveRating": {
+    "description": "Main button of the empty results state with a rating chosen."
+  },
+  "searchResultsEmptyQuery": "Nobody found for this search. Try another word or change the filters",
+  "@searchResultsEmptyQuery": {
+    "description": "Search results empty state: the reason when a searched text finds nothing and neither a rating nor a date is chosen (phase 783)."
+  },
+  "searchResultsEmptyFilters": "Nobody found with these filters. Try others",
+  "@searchResultsEmptyFilters": {
+    "description": "Search results empty state: the reason when only a place, category, service or price find nothing (phase 783)."
+  },
+  "searchDateExpired": "The chosen day has passed",
+  "@searchDateExpired": {
+    "description": "Snack shown when the server refused the chosen date as past."
   },
   "searchResultPriceRange": "{min}–{max} ₴",
   "@searchResultPriceRange": {
@@ -5305,29 +5402,6 @@
   "salonMastersShowAll": "Show all masters",
   "@salonMastersShowAll": {
     "description": "Reveal affordance below the masters grid on the \"Masters\" tab when the roster exceeds the initially-rendered batch (kSalonMastersInitialCount); tapping it expands the grid to show the rest."
-  },
-  "salonMasterFilterChipLabel": "Service: {serviceName}",
-  "@salonMasterFilterChipLabel": {
-    "description": "Active-filter chip above the \"Masters\" grid when a service was picked in the \"Services\" tab — the grid then shows only masters who perform this service.",
-    "placeholders": {
-      "serviceName": { "type": "String" }
-    }
-  },
-  "salonMasterFilterClearLabel": "Clear service filter",
-  "@salonMasterFilterClearLabel": {
-    "description": "Accessibility label for the ✕ button on the active-service-filter chip; tapping it clears the filter and shows every master again."
-  },
-  "salonMastersForServiceEmpty": "No masters perform this service yet",
-  "@salonMastersForServiceEmpty": {
-    "description": "Empty state on the \"Masters\" tab when a service filter is active but no master in the salon performs the selected service."
-  },
-  "salonServiceFilterSelectHint": "Show masters who perform this service",
-  "@salonServiceFilterSelectHint": {
-    "description": "Accessibility hint on a selectable service row in the \"Services\" tab — tapping it filters the masters grid to those who perform this service."
-  },
-  "salonServiceFilterClearHint": "Clear the selected service",
-  "@salonServiceFilterClearHint": {
-    "description": "Accessibility hint on the currently-selected service row — tapping it clears the service filter."
   },
   "salonAboutEmpty": "No description added yet",
   "@salonAboutEmpty": {
@@ -7130,6 +7204,8 @@
       }
     }
   },
+  "portfolioPhotoMoreSemantics": "Work photo {index}, {count} more",
+  "searchQueryClear": "Clear search",
   "portfolioAddPhoto": "Add photo",
   "@portfolioAddPhoto": {
     "description": "Phase 405 (9.10, D1) — accessibility label of the leading add tile on an editor's portfolio rail (opens the gallery / camera sheet)."

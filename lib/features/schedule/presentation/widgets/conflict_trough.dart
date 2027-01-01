@@ -44,6 +44,7 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 import 'package:beautica_mobile/shared/widgets/edge_fade.dart';
 
 import '../../domain/schedule_model.dart';
@@ -411,7 +412,10 @@ class _DateGroupHeader extends StatelessWidget {
             ),
           ),
           const SizedBox(width: VelvetSpacing.sm),
-          Text(formatBookingDayHeader(day), style: VelvetText.label()),
+          Text(
+            formatBookingDayHeader(day, now: clockNow(context)),
+            style: VelvetText.label(),
+          ),
           const SizedBox(width: VelvetSpacing.sm),
           Expanded(
             child: Container(

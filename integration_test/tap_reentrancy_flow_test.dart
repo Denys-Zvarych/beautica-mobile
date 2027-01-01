@@ -260,10 +260,7 @@ Future<void> _reachSearchResults(
     );
     await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
     await AppHarness.settle(tester);
-    await tester.tap(
-      find.byKey(const Key('search_service_chip_CLASSIC_MANICURE')),
-    );
-    await AppHarness.settle(tester);
+    await AppHarness.pickSearchServices(tester, <String>['CLASSIC_MANICURE']);
   }
   await tester.tap(find.byKey(const Key('search_show_masters_cta')));
   await AppHarness.pumpUntilFound(

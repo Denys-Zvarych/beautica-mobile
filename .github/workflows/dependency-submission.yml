@@ -1,0 +1,94 @@
+name: Dependency Submission
+
+# GitHub cannot read Gradle builds statically, so Dependabot alerts see the Android libraries only
+# through the resolved graph submitted here (Dart packages come from pubspec.lock). Alerts use the
+# default branch only, so there is no PR trigger and this is never a required check. No `paths`
+# filter: every push to main resubmits, also when only the Flutter SDK or a plugin moved.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: dependency-submission-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Runs Gradle (and every build plugin), so it gets a read-only token and hands the graph over as an artifact.
+  # No secrets: without google-services.json and SENTRY_AUTH_TOKEN nothing is uploaded anywhere.
+  generate:
+    name: Generate Gradle dependency graph
+    if: github.ref == 'refs/heads/main'
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_RUNNER_LINUX || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    # Runs Gradle plugins on main, so it must not write caches that release builds restore.
+    cache-mode: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 17
+        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Flutter, pub get, codegen
+        uses: ./.github/actions/flutter-setup
+
+      # android/gradlew, the wrapper jar and local.properties (flutter.sdk) are git-ignored;
+      # this writes all three without building. The version stays gradle-wrapper.properties.
+      - name: Generate the Gradle wrapper and local.properties
+        run: flutter build apk --config-only --flavor prod --dart-define-from-file=config/env/prod.json
+
+      - name: Generate dependency graph
+        uses: gradle/actions/dependency-submission@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
+        env:
+          # Everything is reported, test libraries and build plugins included; whatever is not on
+          # :app's prodReleaseRuntimeClasspath is marked `development`. That is not proof it does not
+          # ship: core library desugaring artifacts are labelled so, yet desugared code can be in the AAB.
+          DEPENDENCY_GRAPH_RUNTIME_INCLUDE_PROJECTS: ':app'
+          DEPENDENCY_GRAPH_RUNTIME_INCLUDE_CONFIGURATIONS: prodReleaseRuntimeClasspath
+        with:
+          build-root-directory: android
+          dependency-graph: generate-and-upload
+          artifact-retention-days: 1
+          cache-disabled: true
+          validate-wrappers: true
+
+  # Holds the write token: no checkout, no Gradle run and no third-party action.
+  submit:
+    name: Submit Gradle dependency graph
+    needs: generate
+    if: github.ref == 'refs/heads/main'
+    # Write-scoped token: a literal GitHub-hosted label, never the vars-routed self-hosted runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # The Dependency Submission API requires contents: write.
+      contents: write
+    steps:
+      - name: Download dependency graph
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dependency-graph_*
+          merge-multiple: true
+          path: ${{ runner.temp }}/dependency-graph
+
+      # The graph is untrusted: send it only as a request body, never as client options.
+      - name: Submit dependency graph
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(find "$RUNNER_TEMP/dependency-graph" -type f -name '*.json')
+          [[ ${#files[@]} -eq 1 ]] || { echo "::error::expected 1 graph file, got ${#files[@]}"; exit 1; }
+          jq -e '.sha == env.GITHUB_SHA and .ref == env.GITHUB_REF' "${files[0]}" >/dev/null || { echo "::error::graph is not for this commit"; exit 1; }
+          gh api --method POST "repos/$GITHUB_REPOSITORY/dependency-graph/snapshots" --input "${files[0]}"

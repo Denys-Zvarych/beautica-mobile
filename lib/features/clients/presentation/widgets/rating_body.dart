@@ -33,7 +33,6 @@ import 'package:beautica_mobile/features/clients/presentation/widgets/delete_cli
 import 'package:beautica_mobile/features/clients/domain/client_card.dart';
 import 'package:beautica_mobile/features/clients/domain/client_review_comment.dart';
 import 'package:beautica_mobile/features/clients/domain/client_summary.dart';
-import 'package:beautica_mobile/features/clients/presentation/widgets/client_card_text.dart';
 import 'package:beautica_mobile/features/clients/presentation/widgets/star_row.dart';
 import 'package:beautica_mobile/features/moderation/application/my_reported_targets_notifier.dart';
 import 'package:beautica_mobile/features/moderation/domain/content_report.dart';
@@ -41,6 +40,7 @@ import 'package:beautica_mobile/features/moderation/presentation/widgets/report_
 import 'package:beautica_mobile/features/review/presentation/widgets/review_card.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/load_more_retry_footer.dart';
 import 'package:beautica_mobile/shared/widgets/rating_star.dart';
 
@@ -90,7 +90,7 @@ class RatingBody extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
                   Text(
-                    avg == null ? '—' : formatClientRatingAvg(avg),
+                    avg == null ? '—' : ratingText(avg, l10n.localeName),
                     key: averageKey,
                     // The shipped `RatingSummaryCard` average.
                     style: VelvetText.salonReviewAverage,

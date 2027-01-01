@@ -63,6 +63,8 @@ import 'package:beautica_mobile/features/booking/application/pending_service_pre
 import 'package:beautica_mobile/features/booking/data/slot_repository.dart'
     show maxServicesPerVisit;
 import 'package:beautica_mobile/features/booking/domain/pending_service_preselection.dart';
+import 'package:beautica_mobile/features/booking/domain/salon_booking_args.dart';
+import 'package:beautica_mobile/features/booking/domain/booking_slot_picker_args.dart';
 import 'package:beautica_mobile/features/booking/presentation/salon_service_selection_screen.dart';
 import 'package:beautica_mobile/features/booking/presentation/service_selector_sheet.dart';
 import 'package:beautica_mobile/features/master/application/public_master_profile_notifier.dart';
@@ -151,6 +153,7 @@ void _seed(ProviderContainer c, PendingServicePreselection seed) {
         targetId: seed.targetId,
         serviceTypeSlugs: seed.serviceTypeSlugs,
         serviceTypeLabels: seed.serviceTypeLabels,
+        searchedDay: seed.searchedDay,
       );
 }
 
@@ -1818,6 +1821,126 @@ void main() {
       expect(_checkedFace(_masterBrowTile), findsOneWidget);
       expect(_checkedFace(_masterMatchTile), findsOneWidget);
       expect(_anyCheckedFace, findsNWidgets(2));
+    });
+  });
+
+  group('date-only payload (phase 763)', () {
+    // future-date-ok: an opaque day token, only passed through.
+    final DateTime day = DateTime(2027, 2, 14);
+
+    Future<List<Object?>> pumpStep1(
+      WidgetTester tester,
+      ProviderContainer c, {
+      required Widget screen,
+      required String next,
+    }) async {
+      _tallSurface(tester);
+      final List<Object?> pushed = <Object?>[];
+      final GoRouter router = GoRouter(
+        routes: <RouteBase>[
+          GoRoute(path: '/', builder: (_, _) => screen),
+          GoRoute(
+            path: next,
+            builder: (_, GoRouterState state) {
+              pushed.add(state.extra);
+              return const Scaffold(body: Text('next-step'));
+            },
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp.router(
+            routerConfig: router,
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            locale: const Locale('uk'),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return pushed;
+    }
+
+    testWidgets('master Step 1: nothing is checked, nothing moves on, and the '
+        'day is in the pushed args', (tester) async {
+      final ProviderContainer c = _makeContainer(_masterDataOverrides);
+      _seed(
+        c,
+        PendingServicePreselection(
+          targetId: _kMasterId,
+          serviceTypeSlugs: const <String>{},
+          serviceTypeLabels: const <String>{},
+          searchedDay: day,
+        ),
+      );
+      final List<Object?> pushed = await pumpStep1(
+        tester,
+        c,
+        screen: const ServiceSelectorSheet(masterId: _kMasterId),
+        next: RouteNames.bookingSlots,
+      );
+
+      expect(_anyCheckedFace, findsNothing);
+      _expectAbove(
+        tester,
+        _masterCatHair,
+        _masterCatNails,
+        reason: 'normal category order',
+      );
+      expect(pushed, isEmpty);
+
+      await tester.tap(_masterCatHair);
+      await tester.pumpAndSettle();
+      await tester.tap(_masterHairTile);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('booking-summary-cta')));
+      await tester.pumpAndSettle();
+
+      expect((pushed.single! as BookingSlotPickerArgs).initialVisibleDate, day);
+      c.dispose();
+    });
+
+    testWidgets('salon Step 1: nothing is checked, nothing moves on, and the '
+        'day is in the pushed args', (tester) async {
+      final ProviderContainer c = _makeContainer(_salonDataOverrides);
+      _seed(
+        c,
+        PendingServicePreselection(
+          targetId: _kSalonId,
+          serviceTypeSlugs: const <String>{},
+          serviceTypeLabels: const <String>{},
+          searchedDay: day,
+        ),
+      );
+      final List<Object?> pushed = await pumpStep1(
+        tester,
+        c,
+        screen: const SalonServiceSelectionScreen(salonId: _kSalonId),
+        next: RouteNames.salonBookingMasters,
+      );
+
+      expect(_anyCheckedFace, findsNothing);
+      _expectAbove(
+        tester,
+        _salonCatHair,
+        _salonCatNails,
+        reason: 'normal category order',
+      );
+      expect(pushed, isEmpty);
+
+      await tester.tap(_salonHairTile);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('booking-summary-cta')));
+      await tester.pumpAndSettle();
+
+      expect(
+        (pushed.single! as SalonBookingMasterSelectionArgs).initialVisibleDate,
+        day,
+      );
+      c.dispose();
     });
   });
 }

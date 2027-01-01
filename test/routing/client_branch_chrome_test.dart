@@ -39,6 +39,8 @@
 //   • Finders key off route constants + widget Types + nav-tile Keys — never raw
 //     Ukrainian text (mobile-qa M2).
 
+import 'dart:async';
+
 import 'package:beautica_mobile/core/app_start_time.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
@@ -54,6 +56,8 @@ import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../helpers/route_pump.dart';
 import 'package:go_router/go_router.dart';
 
 import '../helpers/fakes/fake_auth_repository.dart';
@@ -208,6 +212,36 @@ void main() {
         harness.dispose();
       },
     );
+  });
+
+  group('pushed routes with their own header', () {
+    for (final String route in kClientRoutesWithoutTopBar) {
+      testWidgets('$route: no top bar, bottom nav stays put', (tester) async {
+        final harness = await _ClientShellHarness.boot(tester);
+        await harness.goBranch(kClientSearchBranch);
+        final double navY = harness
+            .sampleChrome(measureTopBar: false)
+            .bottomNavTopY;
+
+        unawaited(harness.router.push(route));
+        // No pumpAndSettle: the results spinner never stops. Wait for the
+        // pushed page to finish sliding in.
+        final Finder page = find.byKey(const Key('client-search-results'));
+        await pumpUntil(
+          tester,
+          () =>
+              page.evaluate().isNotEmpty &&
+              ModalRoute.of(tester.element(page))!.animation!.isCompleted,
+        );
+
+        expect(find.byType(ClientTopBar), findsNothing);
+        expect(
+          harness.sampleChrome(measureTopBar: false).bottomNavTopY,
+          closeTo(navY, _kEpsilon),
+        );
+        harness.dispose();
+      });
+    }
   });
 
   // ── [P1] Chrome under stress — the regime where jumps actually hide ─────────

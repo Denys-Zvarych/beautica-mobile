@@ -47,6 +47,7 @@ import 'package:beautica_mobile/features/booking/domain/booking_slot_picker_args
 import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
 import 'package:beautica_mobile/features/booking/domain/create_appointment_request.dart';
 import 'package:beautica_mobile/features/booking/presentation/booking_confirm_screen.dart';
+import 'package:beautica_mobile/features/booking/presentation/booking_detail_screen.dart';
 import 'package:beautica_mobile/features/booking/presentation/booking_success_screen.dart';
 import 'package:beautica_mobile/features/booking/presentation/my_bookings_screen.dart';
 import 'package:beautica_mobile/features/booking/presentation/slot_picker_screen.dart';
@@ -57,6 +58,7 @@ import 'package:beautica_mobile/features/master/domain/master.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -821,6 +823,96 @@ void main() {
       find.text(listL10n.bookingStatusConfirmed),
       findsOneWidget,
       reason: 'the new card carries the «Заплановано» badge',
+    );
+    expect(tester.takeException(), isNull);
+  }, timeout: const Timeout(Duration(seconds: 120)));
+
+  // Phase 778 D1 — booked in December for January: the date carries its year on
+  // the success screen, on the «Записи» card and in the details.
+  testWidgets('CLIENT books a visit in the next year: success, «Записи» and '
+      'details show the year', (tester) async {
+    // future-date-ok: the clock this flow pins; never the host's.
+    final DateTime now = DateTime.utc(2026, 12, 31, 12);
+    // future-date-ok: read against the clock pinned above, never the host's.
+    final DateTime start = DateTime.utc(2027, 1, 9, 10);
+    final fb = FakeBackend()
+      ..currentRole = UserRole.client
+      ..serverNow = now
+      ..bookingStartsAt = start.toIso8601String()
+      ..bookingEndsAt = start
+          .add(const Duration(minutes: 150))
+          .toIso8601String();
+    fb.seedManyBookingsDataset(const <Map<String, dynamic>>[]);
+    final repo = _FakeAppointmentRepository(
+      onCreated: (CreateAppointmentRequest req) {
+        fb.seedManyBookingsDataset(<Map<String, dynamic>>[
+          fb.datasetBookingRow(
+            // The id the fake serves a detail for.
+            id: 'booking-1',
+            status: 'CONFIRMED',
+            startsAt: req.startAt,
+            duration: const Duration(minutes: 150),
+          ),
+        ]);
+      },
+    );
+    final GoRouter router = await AppHarness.boot(
+      tester,
+      fb,
+      clock: () => now,
+      extraOverrides: <Object>[
+        appointmentRepositoryProvider.overrideWithValue(repo),
+      ],
+    );
+    await AppHarness.loginAs(tester, fb, UserRole.client);
+    await AppHarness.settle(tester);
+
+    final String fullDate = formatFullDate(start, now: now);
+    expect(fullDate, endsWith(' ${start.year}'));
+
+    unawaited(
+      router.push(
+        RouteNames.bookingConfirm,
+        extra: BookingConfirmArgs(
+          masterId: masterId,
+          master: masterDisplay,
+          services: const <MasterService>[svcA, svcB],
+          startAt: start,
+          idempotencyKey: 'itest-next-year-key',
+        ),
+      ),
+    );
+    await AppHarness.settle(tester);
+    await tester.tap(find.byKey(const Key('booking-confirm-submit-cta')));
+    await AppHarness.settle(tester);
+
+    expect(
+      find.descendant(
+        of: find.byType(BookingSuccessScreen),
+        matching: find.text(fullDate),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const Key('booking-success-home-cta')));
+    await AppHarness.settle(tester);
+    await tester.tap(find.byKey(const Key('client-nav-tile-3')));
+    await AppHarness.settle(tester);
+    final Finder stub = find.byKey(
+      const ValueKey<String>('stub-month-booking-1'),
+    );
+    await AppHarness.waitForFirstPage(tester, stub);
+    expect(tester.widget<Text>(stub).data, formatStubDayLine(start, now: now));
+    expect(tester.widget<Text>(stub).data, contains('${start.year}'));
+
+    await tester.tap(find.byType(BookingCard));
+    await AppHarness.settle(tester);
+    expect(
+      find.descendant(
+        of: find.byType(BookingDetailScreen),
+        matching: find.text(fullDate),
+      ),
+      findsOneWidget,
     );
     expect(tester.takeException(), isNull);
   }, timeout: const Timeout(Duration(seconds: 120)));

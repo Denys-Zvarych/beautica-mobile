@@ -185,6 +185,7 @@ import 'auth_refresh_notifier.dart';
 import 'booking_reschedule_seed.dart';
 import 'role_home.dart';
 import 'route_names.dart';
+import 'tab_root_page.dart';
 
 part 'app_router.g.dart';
 
@@ -251,6 +252,27 @@ CustomTransitionPage<void> _instantPage(GoRouterState state, Widget child) =>
             position: secondaryAnimation.drive(_instantPageSecondaryParallax),
             child: child,
           ),
+    );
+
+/// Phase 752 (D1) — `builder:` for a bottom-bar TAB ROOT. Builds the page
+/// go_router's `builder:` would, as a [TabRootPage]: instant when reached by
+/// `go` (the bar stands still), the theme's slide + swipe-back when pushed.
+GoRouterPageBuilder _tabRoot(GoRouterWidgetBuilder builder) =>
+    (BuildContext context, GoRouterState state) => _tabRootPage(
+      state,
+      Builder(builder: (BuildContext context) => builder(context, state)),
+    );
+
+TabRootPage<void> _tabRootPage(GoRouterState state, Widget child) =>
+    TabRootPage<void>(
+      key: state.pageKey,
+      name: state.name ?? state.path,
+      arguments: <String, String>{
+        ...state.pathParameters,
+        ...state.uri.queryParameters,
+      },
+      restorationId: state.pageKey.value,
+      child: child,
     );
 
 // ---------------------------------------------------------------------------
@@ -2369,20 +2391,11 @@ GoRouter appRouter(Ref ref) {
           _ => const _MissingRouteExtra(fallbackRoute: RouteNames.clientHome),
         },
       ),
-      // Phase 4.2 — Master profile (read-only). The INDEPENDENT_MASTER's
-      // home/tab-root — always first in its Navigator stack (only ever
-      // reached via `context.go(...)`, never pushed). `builder:` (MaterialPage)
-      // rather than `pageBuilder: _instantPage`, matching the precedent set by
-      // `/salons/:salonId` above and closing the follow-up gap noted there:
-      // `MasterProfileScreen` renders no back affordance for a stack-root
-      // (`showBack: false`), so this is purely about giving the route the
-      // same theme-driven page-transition builder as its sibling stack-root
-      // screens (`SettingsHubScreen`, `ServicesListScreen`, etc.) — it does
-      // NOT enable a swipe-back gesture, which Flutter correctly disarms for
-      // any `isFirst` route regardless of page type.
+      // Phase 4.2 — Master profile (read-only), the INDEPENDENT_MASTER's home
+      // tab root (phase 752: [_tabRoot]).
       GoRoute(
         path: RouteNames.masterProfile,
-        builder: (context, state) => const MasterProfileScreen(),
+        pageBuilder: _tabRoot((context, state) => const MasterProfileScreen()),
       ),
       // Phase 663 — INDEPENDENT_MASTER setup hub. A literal path, registered
       // before any dynamic `/master/:x` sibling; the `/master/` prefix fence in
@@ -2460,13 +2473,15 @@ GoRouter appRouter(Ref ref) {
       // prefix gate already fences it to INDEPENDENT_MASTER.
       GoRoute(
         path: RouteNames.masterClients,
-        builder: (context, state) => const ClientsScreen(
-          scope: ClientListScope.me(),
-          cardBase: RouteNames.masterClients,
-          bottomNavBar: VelvetBottomNavBar(
-            activeIndex: kMasterClientsNavTab,
-            showSetupHints: true,
-            showBookingsBadge: true,
+        pageBuilder: _tabRoot(
+          (context, state) => const ClientsScreen(
+            scope: ClientListScope.me(),
+            cardBase: RouteNames.masterClients,
+            bottomNavBar: VelvetBottomNavBar(
+              activeIndex: kMasterClientsNavTab,
+              showSetupHints: true,
+              showBookingsBadge: true,
+            ),
           ),
         ),
       ),
@@ -2589,16 +2604,10 @@ GoRouter appRouter(Ref ref) {
       // here; mirroring the /bookings + :bookingId NESTING (which is the part
       // that matters) is what is done instead.
       //
-      // `builder:` (MaterialPage), not `pageBuilder: _instantPage` — the tab is
-      // reached by `context.go`, which makes it a stack ROOT, so there is no
-      // swipe-back gesture to arm here (Flutter disarms it for any `isFirst`
-      // route regardless of page type). `builder:` is kept so the route gets
-      // the same theme-driven page-transition builder as its sibling
-      // stack-root screens, exactly as `RouteNames.masterProfile` above
-      // documents. Same shape as `/master/schedule` and `/masters/:masterId`.
+      // A tab root (phase 752: [_tabRoot]).
       GoRoute(
         path: RouteNames.masterBookings,
-        builder: (context, state) => const MasterBookingsScreen(),
+        pageBuilder: _tabRoot((context, state) => const MasterBookingsScreen()),
         routes: [
           // Phase 231 — /master/bookings/archive, the master «Архів» page.
           // Registered BEFORE the `:bookingId` sibling below so the literal
@@ -3152,13 +3161,8 @@ GoRouter appRouter(Ref ref) {
         redirect: (context, state) => RouteNames.masterProfile,
       ),
       // SALON_MASTER's own personal-profile surface — fixes the "blank home"
-      // landing bug (see `role_home.dart`). `builder:` (MaterialPage), not
-      // `pageBuilder: _instantPage` — this is the `roleHomePath` landing,
-      // reached only via `context.go`, so there is no swipe-back gesture to
-      // arm (Flutter disarms it for any `isFirst` route regardless of page
-      // type); kept for the same theme-driven page-transition builder every
-      // other tab-root screen gets, mirroring `RouteNames.masterProfile`
-      // immediately above.
+      // landing bug (see `role_home.dart`). This is the `roleHomePath` landing,
+      // a tab root like `RouteNames.masterProfile` (phase 752: [_tabRoot]).
       // 2026-09-13 audit (M2, mobile-perf MEDIUM) — the SALON_MASTER's three
       // bottom-nav tab roots live INSIDE one [ShellRoute] so the
       // `serviceTargetProvider` override (and therefore the `keepAlive`
@@ -3192,22 +3196,29 @@ GoRouter appRouter(Ref ref) {
       // drill-ins, not tabs, and the shell's page simply stays below them in
       // the stack.
       ShellRoute(
-        builder: (context, state, child) => _SalonMasterTabsShell(child: child),
+        // Phase 752 (D1) — a [TabRootPage] like the owner shell's, so the
+        // login → `/staff/profile` `go` does not slide the bar.
+        pageBuilder: (context, state, child) =>
+            _tabRootPage(state, _SalonMasterTabsShell(child: child)),
         routes: <RouteBase>[
           GoRoute(
             path: RouteNames.salonMasterProfile,
-            builder: (context, state) => const SalonMasterProfileScreen(),
+            pageBuilder: _tabRoot(
+              (context, state) => const SalonMasterProfileScreen(),
+            ),
           ),
           // Phase 309 — «Графік роботи» read-only view for a SALON_MASTER.
           // Reuses [MasterScheduleScreen] VERBATIM (see `route_names.dart`'s
           // [RouteNames.salonMasterSchedule] doc). Still a top-level tab root
           // path (a `VelvetBottomNavBar` nav-tile precondition — see that
           // widget's `_routeFor` doc): the shell above adds no path segment.
-          // `builder:` (MaterialPage), matching [RouteNames.masterSchedule].
+          // A tab root ([_tabRoot]), like [RouteNames.masterSchedule].
           // No `?date=` handling (D2 — no producer for this role exists).
           GoRoute(
             path: RouteNames.salonMasterSchedule,
-            builder: (context, state) => const MasterScheduleScreen(),
+            pageBuilder: _tabRoot(
+              (context, state) => const MasterScheduleScreen(),
+            ),
           ),
           // Phase 321 — «Послуги» read-only view for a SALON_MASTER. Reuses
           // [ServicesListScreen] VERBATIM behind the `SalonMasterTarget`
@@ -3216,7 +3227,9 @@ GoRouter appRouter(Ref ref) {
           // [_SalonMasterOwnServicesRoute] below.
           GoRoute(
             path: RouteNames.salonMasterServices,
-            builder: (context, state) => const _SalonMasterOwnServicesRoute(),
+            pageBuilder: _tabRoot(
+              (context, state) => const _SalonMasterOwnServicesRoute(),
+            ),
           ),
           // Phase 330 — «Записи» read-only view for a SALON_MASTER. Reuses
           // [MasterBookingsScreen] VERBATIM (see `route_names.dart`'s
@@ -3240,15 +3253,17 @@ GoRouter appRouter(Ref ref) {
           // `/staff/services` above.
           GoRoute(
             path: RouteNames.salonMasterBookings,
-            builder: (context, state) => const MasterBookingsScreen(
-              detailRouteBuilder: RouteNames.salonMasterBookingDetail,
-              archiveRoute: RouteNames.salonMasterBookingsArchive,
-              navServicesRoute: RouteNames.salonMasterServices,
-              navScheduleRoute: RouteNames.salonMasterSchedule,
-              navProfileRoute: RouteNames.salonMasterProfile,
-              navBookingsRoute: RouteNames.salonMasterBookings,
-              navClientsRoute: RouteNames.salonMasterClients,
-              canAddWorkingHours: false,
+            pageBuilder: _tabRoot(
+              (context, state) => const MasterBookingsScreen(
+                detailRouteBuilder: RouteNames.salonMasterBookingDetail,
+                archiveRoute: RouteNames.salonMasterBookingsArchive,
+                navServicesRoute: RouteNames.salonMasterServices,
+                navScheduleRoute: RouteNames.salonMasterSchedule,
+                navProfileRoute: RouteNames.salonMasterProfile,
+                navBookingsRoute: RouteNames.salonMasterBookings,
+                navClientsRoute: RouteNames.salonMasterClients,
+                canAddWorkingHours: false,
+              ),
             ),
           ),
           // M509 — «Клієнти» for a SALON_MASTER: `GET /masters/me/clients`
@@ -3257,16 +3272,18 @@ GoRouter appRouter(Ref ref) {
           // fences it to SALON_MASTER.
           GoRoute(
             path: RouteNames.salonMasterClients,
-            builder: (context, state) => const ClientsScreen(
-              scope: ClientListScope.me(),
-              cardBase: RouteNames.salonMasterClients,
-              bottomNavBar: VelvetBottomNavBar(
-                activeIndex: kMasterClientsNavTab,
-                servicesRoute: RouteNames.salonMasterServices,
-                scheduleRoute: RouteNames.salonMasterSchedule,
-                profileRoute: RouteNames.salonMasterProfile,
-                bookingsRoute: RouteNames.salonMasterBookings,
-                clientsRoute: RouteNames.salonMasterClients,
+            pageBuilder: _tabRoot(
+              (context, state) => const ClientsScreen(
+                scope: ClientListScope.me(),
+                cardBase: RouteNames.salonMasterClients,
+                bottomNavBar: VelvetBottomNavBar(
+                  activeIndex: kMasterClientsNavTab,
+                  servicesRoute: RouteNames.salonMasterServices,
+                  scheduleRoute: RouteNames.salonMasterSchedule,
+                  profileRoute: RouteNames.salonMasterProfile,
+                  bookingsRoute: RouteNames.salonMasterBookings,
+                  clientsRoute: RouteNames.salonMasterClients,
+                ),
               ),
             ),
           ),
@@ -3360,11 +3377,19 @@ GoRouter appRouter(Ref ref) {
       // `services/:serviceId/edit` (380); it cannot shadow `services/setup`
       // (different segment count) — see that registration below.
       ShellRoute(
-        builder: (context, state, child) => PopOrGoScope(
-          fallback: state.uri.path == RouteNames.ownerMasterProfile
-              ? RouteNames.salonHome
-              : RouteNames.ownerMasterProfile,
-          child: _SalonMasterTabsShell(role: UserRole.salonOwner, child: child),
+        // Phase 752 (D1) — the shell page itself is a [TabRootPage], so the
+        // salon «Профіль» tab → master mode (a `go`) does not slide the bar.
+        pageBuilder: (context, state, child) => _tabRootPage(
+          state,
+          PopOrGoScope(
+            fallback: state.uri.path == RouteNames.ownerMasterProfile
+                ? RouteNames.salonHome
+                : RouteNames.ownerMasterProfile,
+            child: _SalonMasterTabsShell(
+              role: UserRole.salonOwner,
+              child: child,
+            ),
+          ),
         ),
         routes: <RouteBase>[
           // M509 — «Клієнти» in owner master mode: the SALON endpoint narrowed
@@ -3375,27 +3400,30 @@ GoRouter appRouter(Ref ref) {
           // (`/salons/:salonId/clients/...?masterId=`).
           GoRoute(
             path: RouteNames.ownerMasterClients,
-            builder: (context, state) => _OwnMasterRowGate(
-              role: UserRole.salonOwner,
-              builder:
-                  (
-                    BuildContext context,
-                    WidgetRef ref,
-                    String salonId,
-                    String masterId,
-                  ) => ClientsScreen(
-                    scope: ClientListScope.salon(
-                      salonId: salonId,
-                      masterId: masterId,
+            pageBuilder: _tabRoot(
+              (context, state) => _OwnMasterRowGate(
+                role: UserRole.salonOwner,
+                bottomNavBar: _kOwnerMasterNavBars[kMasterClientsNavTab],
+                builder:
+                    (
+                      BuildContext context,
+                      WidgetRef ref,
+                      String salonId,
+                      String masterId,
+                    ) => ClientsScreen(
+                      scope: ClientListScope.salon(
+                        salonId: salonId,
+                        masterId: masterId,
+                      ),
+                      cardBase: RouteNames.salonClients(salonId),
+                      bottomNavBar: _kOwnerMasterNavBars[kMasterClientsNavTab],
                     ),
-                    cardBase: RouteNames.salonClients(salonId),
-                    bottomNavBar: _kOwnerMasterNavBars[kMasterClientsNavTab],
-                  ),
+              ),
             ),
           ),
           GoRoute(
             path: RouteNames.ownerMasterProfile,
-            builder: (context, state) {
+            pageBuilder: _tabRoot((context, state) {
               final AppLocalizations l10n = AppLocalizations.of(context);
               return OwnerOwnProfileScreen(
                 bottomNavBar: _kOwnerMasterNavBars[kMasterProfileNavTab],
@@ -3403,7 +3431,7 @@ GoRouter appRouter(Ref ref) {
                 backSemanticLabel: l10n.ownerMasterModeBackSemantics,
                 onBack: () => context.go(RouteNames.salonHome),
               );
-            },
+            }),
           ),
           // Phase 380 (24.1c) — «Послуги»: the owner's OWN master-row
           // services, read through the shell's
@@ -3413,7 +3441,7 @@ GoRouter appRouter(Ref ref) {
           // additively — never a second builder.
           GoRoute(
             path: RouteNames.ownerMasterServices,
-            builder: (context, state) {
+            pageBuilder: _tabRoot((context, state) {
               return _SalonMasterOwnServicesRoute(
                 role: UserRole.salonOwner,
                 writableIfCanManage: true,
@@ -3429,7 +3457,7 @@ GoRouter appRouter(Ref ref) {
                 // `/services`, through the ONE shared parser.
                 initialExpandCategory: _expandCategoryParam(state),
               );
-            },
+            }),
           ),
           // Phase 381 (24.1d) — «Графік»: the owner's OWN master-row
           // schedule (primary salon) in the SAME [MasterScheduleScreen] every
@@ -3455,9 +3483,10 @@ GoRouter appRouter(Ref ref) {
           // is a verdict, not pending: the screen renders fail-closed.
           GoRoute(
             path: RouteNames.ownerMasterSchedule,
-            builder: (context, state) {
+            pageBuilder: _tabRoot((context, state) {
               return _OwnMasterRowGate(
                 role: UserRole.salonOwner,
+                bottomNavBar: _kOwnerMasterNavBars[2],
                 builder:
                     (
                       BuildContext context,
@@ -3475,9 +3504,9 @@ GoRouter appRouter(Ref ref) {
                         ),
                       );
                       if (capabilityPending || rosterPending) {
-                        return const Scaffold(
-                          backgroundColor: BrandColors.base,
-                          body: LoadingSkeleton.list(
+                        return _GateScaffold(
+                          bottomNavBar: _kOwnerMasterNavBars[2],
+                          child: const LoadingSkeleton.list(
                             key: Key('owner_master_schedule_loading'),
                           ),
                         );
@@ -3497,7 +3526,7 @@ GoRouter appRouter(Ref ref) {
                       );
                     },
               );
-            },
+            }),
             routes: <RouteBase>[
               // Phase 610 — «Вільні години» of the owner's own master mode: the
               // same [_OwnMasterRowGate] resolves the owner's salon + master row.
@@ -3543,9 +3572,10 @@ GoRouter appRouter(Ref ref) {
           // `/owner/master/schedule` (its `?date=` is ignored there).
           GoRoute(
             path: RouteNames.ownerMasterBookings,
-            builder: (context, state) {
+            pageBuilder: _tabRoot((context, state) {
               return _OwnMasterRowGate(
                 role: UserRole.salonOwner,
+                bottomNavBar: _kOwnerMasterNavBars[1],
                 builder:
                     (
                       BuildContext context,
@@ -3584,7 +3614,7 @@ GoRouter appRouter(Ref ref) {
                           context.popOrGo(RouteNames.ownerMasterProfile),
                     ),
               );
-            },
+            }),
           ),
           // Phase 383 (24.1f) — the owner's own-row «Архів». A literal with
           // no dynamic sibling under `/owner/master/bookings/`. Inside the
@@ -3907,15 +3937,15 @@ GoRouter appRouter(Ref ref) {
       // Phase 6.x — `expandCategory` query param: when present, the matching
       // category section is pre-expanded and all others start collapsed. Passed
       // from profile category cards via context.push('/services?expandCategory=SLUG').
-      // Uses MaterialPage (builder:) so the theme's CupertinoPageTransitionsBuilder
-      // installs the left-edge swipe-back gesture on push entries.
+      // [_tabRoot]: a MaterialPage, so a push entry keeps the theme's left-edge
+      // swipe-back gesture.
       GoRoute(
         path: RouteNames.services,
-        builder: (context, state) {
+        pageBuilder: _tabRoot((context, state) {
           return ServicesListScreen(
             initialExpandCategory: _expandCategoryParam(state),
           );
-        },
+        }),
       ),
       // Service setup (INDEPENDENT_MASTER) — the ONE "add services" surface,
       // reached from both the services-list empty state and the «Додати
@@ -3970,20 +4000,14 @@ GoRouter appRouter(Ref ref) {
       // Phase 15.2 — Master schedule («Графік роботи»), the Календар tile's
       // destination. Auth-guarded by the global redirect.
       //
-      // mobile-debugger fix (same latent bug as `/salons/:salonId` and
-      // `/masters/:masterId`): the profile bottom-nav "Календар" tile reaches
-      // this route via `context.push`, so it needs `builder:` (MaterialPage)
-      // for the theme's CupertinoPageTransitionsBuilder to install the
-      // left-edge swipe-back gesture — `pageBuilder: _instantPage` silently
-      // suppressed it. `context.go(RouteNames.masterSchedule)` elsewhere (the
-      // weekly editor's save/cancel returns) is unaffected — `.go` replaces the
-      // stack regardless of page type.
+      // [_tabRoot] (phase 752): instant when reached by `go`, the theme's slide
+      // and left-edge swipe-back when pushed.
       // `?date=yyyy-MM-dd` — pre-selects a date instead of today (see
       // `RouteNames.masterSchedule`'s doc). Malformed/absent → `null` →
       // [MasterScheduleScreen] opens on today, unchanged.
       GoRoute(
         path: RouteNames.masterSchedule,
-        builder: (context, state) {
+        pageBuilder: _tabRoot((context, state) {
           final String? raw = state.uri.queryParameters['date'];
           DateTime? initialDate;
           if (raw != null) {
@@ -4004,7 +4028,7 @@ GoRouter appRouter(Ref ref) {
             }
           }
           return MasterScheduleScreen(initialDate: initialDate);
-        },
+        }),
       ),
       // Phase 608 — «Вільні години» (share the free-hours picture). Reached
       // from the share icon in «Графік роботи»'s top bar; `builder:` so the
@@ -4207,6 +4231,17 @@ const List<VelvetBottomNavBar> _kOwnerMasterNavBars = <VelvetBottomNavBar>[
     bookingsBadgeAsOwnerMaster: true,
   ),
 ];
+
+/// The bar of the SALON_MASTER's «Послуги» tab, for the gate states that come
+/// before [ServicesListScreen] (which builds the same one itself).
+const VelvetBottomNavBar _kStaffServicesNavBar = VelvetBottomNavBar(
+  activeIndex: 0,
+  servicesRoute: RouteNames.salonMasterServices,
+  scheduleRoute: RouteNames.salonMasterSchedule,
+  profileRoute: RouteNames.salonMasterProfile,
+  bookingsRoute: RouteNames.salonMasterBookings,
+  clientsRoute: RouteNames.salonMasterClients,
+);
 
 /// Resolves the SALON_MASTER's OWN [ServiceTarget] from [ids], or `null` when
 /// the profile has not yet produced a usable `(salonId, masterId)` pair.
@@ -4493,8 +4528,15 @@ class _SalonMasterOwnServicesRoute extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Phase 752 (D3) — the loading / error states keep the tab's own bar; the
+    // `/staff/services` mount has no [bottomNavBar] of its own, so it names
+    // the SALON_MASTER bar the screen itself would build.
+    final Widget? gateNavBar =
+        bottomNavBar ??
+        (role == UserRole.salonMaster ? _kStaffServicesNavBar : null);
     return _OwnMasterRowGate(
       role: role,
+      bottomNavBar: gateNavBar,
       builder: (BuildContext context, WidgetRef ref, String salonId, String _) {
         if (_isStaffDefault) {
           // `/staff/services` — read-only, no capability watch, and the SAME
@@ -4516,9 +4558,9 @@ class _SalonMasterOwnServicesRoute extends StatelessWidget {
         if (writableIfCanManage &&
             !canManage &&
             ref.watch(canManageSalonPendingProvider)) {
-          return const Scaffold(
-            backgroundColor: BrandColors.base,
-            body: LoadingSkeleton.list(
+          return _GateScaffold(
+            bottomNavBar: gateNavBar,
+            child: const LoadingSkeleton.list(
               key: Key('salon_master_own_services_loading'),
             ),
           );
@@ -4560,8 +4602,17 @@ class _SalonMasterOwnServicesRoute extends StatelessWidget {
 /// Extracted verbatim from [_SalonMasterOwnServicesRoute] (phase 380) so the
 /// owner's list, setup and edit leaves share ONE gate instead of three
 /// copies; the `/staff/services` branches, keys and failures are unchanged.
-class _OwnMasterRowGate extends ConsumerWidget {
-  const _OwnMasterRowGate({required this.role, required this.builder});
+class _OwnMasterRowGate extends StatelessWidget {
+  const _OwnMasterRowGate({
+    required this.role,
+    required this.builder,
+    this.bottomNavBar,
+  });
+
+  /// Phase 752 (D3) — the bar shown under the loading / error states, so it
+  /// does not blink out on a first visit. Tab roots pass theirs; drill-ins
+  /// pass nothing.
+  final Widget? bottomNavBar;
 
   /// The ONE role admitted. SALON_MASTER for `/staff/*`, SALON_OWNER for
   /// `/owner/master/*`. Any other settled role → [UnauthorizedFailure].
@@ -4580,7 +4631,23 @@ class _OwnMasterRowGate extends ConsumerWidget {
   builder;
 
   @override
+  Widget build(BuildContext context) =>
+      // Phase 752 — the gate's bar and the screen's bar are one arrival, so the
+      // capsule does not grow again when the data lands.
+      VelvetNavArrival(child: _OwnMasterRowGateBody(this));
+}
+
+/// [_OwnMasterRowGate]'s states. Its own [ConsumerWidget] so the watches run in
+/// this widget's build, on its own `ref`.
+class _OwnMasterRowGateBody extends ConsumerWidget {
+  const _OwnMasterRowGateBody(this.gate);
+
+  final _OwnMasterRowGate gate;
+
+  @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final Widget? bottomNavBar = gate.bottomNavBar;
+    final UserRole role = gate.role;
     // 2026-09-13 audit (M5, mobile-security LOW) — the STRICT selector, not
     // the lenient [authUserRoleOrNull]. A `copyWithPrevious`-retained
     // `Authenticated(salonMaster)` riding a later `AsyncLoading`/`AsyncError`
@@ -4599,9 +4666,9 @@ class _OwnMasterRowGate extends ConsumerWidget {
       // `auth_redirect.dart`) — returned WITHOUT ever watching
       // [masterProfileProvider], which is the whole point of checking the
       // role first.
-      return const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: ErrorState(
+      return _GateScaffold(
+        bottomNavBar: bottomNavBar,
+        child: const ErrorState(
           key: Key('salon_master_own_services_error'),
           failure: UnauthorizedFailure(),
         ),
@@ -4627,30 +4694,30 @@ class _OwnMasterRowGate extends ConsumerWidget {
       if (_ownMasterServiceTarget(ids) == null ||
           salonId == null ||
           masterId == null) {
-        return const Scaffold(
-          backgroundColor: BrandColors.base,
-          body: ErrorState(
+        return _GateScaffold(
+          bottomNavBar: bottomNavBar,
+          child: const ErrorState(
             key: Key('salon_master_own_services_error'),
             failure: NotFoundFailure(),
           ),
         );
       }
-      return builder(context, ref, salonId, masterId);
+      return gate.builder(context, ref, salonId, masterId);
     }
 
     if (ids.isLoading) {
-      return const Scaffold(
-        backgroundColor: BrandColors.base,
-        body: LoadingSkeleton.list(
+      return _GateScaffold(
+        bottomNavBar: bottomNavBar,
+        child: const LoadingSkeleton.list(
           key: Key('salon_master_own_services_loading'),
         ),
       );
     }
 
     final Object error = ids.error ?? const UnknownFailure();
-    return Scaffold(
-      backgroundColor: BrandColors.base,
-      body: ErrorState(
+    return _GateScaffold(
+      bottomNavBar: bottomNavBar,
+      child: ErrorState(
         key: const Key('salon_master_own_services_error'),
         failure: error is Failure ? error : UnknownFailure(cause: error),
         onRetry: () => ref.invalidate(masterProfileProvider),
@@ -4894,6 +4961,33 @@ class _SalonManageServiceEditRoute extends ConsumerWidget {
       backFallbackRoute: backFallbackRoute,
     );
   }
+}
+
+/// Phase 752 (D3/D7) — a loading / error state of a gated page. Without a bar
+/// it is the plain Scaffold; with one, `extendBody` is on and the state stays
+/// centred in the area above the bar.
+class _GateScaffold extends StatelessWidget {
+  const _GateScaffold({required this.child, this.bottomNavBar});
+
+  final Widget child;
+  final Widget? bottomNavBar;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: BrandColors.base,
+    extendBody: bottomNavBar != null,
+    bottomNavigationBar: bottomNavBar,
+    body: bottomNavBar == null
+        ? child
+        : Builder(
+            builder: (BuildContext context) => Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.paddingOf(context).bottom,
+              ),
+              child: child,
+            ),
+          ),
+  );
 }
 
 /// Cycle 3 — the loading placeholder a salon-manage leaf holds while the

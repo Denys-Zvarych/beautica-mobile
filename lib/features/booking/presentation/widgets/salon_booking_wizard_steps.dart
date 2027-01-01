@@ -86,6 +86,8 @@
 // user actually sees is the collapsed disabled tile, not an expanded empty
 // list.
 
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
+import 'package:beautica_mobile/shared/time/client_booking_horizon.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -216,7 +218,8 @@ Widget _slotGroups(
 // ---------------------------------------------------------------------------
 
 /// The roster month the masters step reads each master's day from.
-ScheduleRange _rosterRange(DateTime date) => addHoursMonthRange(date);
+ScheduleRange _rosterRange(DateTime date, DateTime today) =>
+    addHoursMonthRange(date, clientBookingLastDay(today));
 
 /// [date]'s effective day for [masterId] from the roster map, or `null`.
 EffectiveDay? _rosterDayOf(
@@ -250,7 +253,10 @@ Future<BookingSlot?> _runSalonAddHours({
   required DateTime date,
   required bool confirmFirst,
 }) async {
-  final ScheduleRange range = _rosterRange(date);
+  final ScheduleRange range = _rosterRange(
+    date,
+    kyivToday(ref.read(clockProvider)),
+  );
   EffectiveDay? day;
   try {
     day = _rosterDayOf(
@@ -419,8 +425,6 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
   late DateTime _pagedMonth;
   bool _initialized = false;
 
-  static const int _horizonMonths = 3;
-
   /// mobile-security MEDIUM (phase 341 audit) — ceiling on how many covering
   /// masters this step fans `workingDaysProvider` out to per mount/month
   /// change. Mirrors `salonMasterServiceCoverageProvider`'s `_kFetchChunkSize`
@@ -505,7 +509,8 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
   /// tappable regardless of what the capped subset reports.
   bool Function(DateTime) _unionAvailability(
     Map<String, AsyncValue<List<WorkingDay>>> workingDaysByMaster,
-    DateTime today, {
+    DateTime today,
+    DateTime last, {
     required bool overCap,
   }) {
     final List<Map<int, bool>> resolvedByMaster = <Map<int, bool>>[];
@@ -524,7 +529,7 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
       });
     }
     return (DateTime day) {
-      if (day.isBefore(today)) return false;
+      if (day.isBefore(today) || day.isAfter(last)) return false;
       if (overCap) return true; // truncated subset can never confirm ALL off
       if (workingDaysByMaster.isEmpty) return true; // no covering master yet
       final int key = _dayKey(day);
@@ -537,17 +542,18 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
     };
   }
 
-  /// M560 — the horizon is computed once per build, not per cell.
-  bool Function(DateTime) _addHoursTappable(DateTime today) {
-    // No upper bound here: the calendar horizon (`_horizonMonths`) is the
-    // single source of truth for how far out a day can be picked.
-    return (DateTime day) => !day.isBefore(today);
+  /// M560 — [last] is computed once per build, not per cell. The last month
+  /// holds days past the horizon, so the upper bound is explicit.
+  bool Function(DateTime) _addHoursTappable(DateTime today, DateTime last) {
+    return (DateTime day) => !day.isBefore(today) && !day.isAfter(last);
   }
 
   DateTime _firstMonth(DateTime today) => DateTime(today.year, today.month, 1);
 
-  DateTime _lastMonth(DateTime today) =>
-      DateTime(today.year, today.month + _horizonMonths, 1);
+  DateTime _lastMonth(DateTime today) {
+    final DateTime last = clientBookingLastDay(today);
+    return DateTime(last.year, last.month, 1);
+  }
 
   DateTime _visibleMonth(DateTime today) {
     final DateTime first = _firstMonth(today);
@@ -579,6 +585,7 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
       _initialized = true;
     }
     final DateTime visibleMonth = _visibleMonth(today);
+    final DateTime lastDay = clientBookingLastDay(today);
 
     // Single normalisation point — mirrors `SalonMastersStep.build()`.
     final List<MasterService> ordered = widget.services;
@@ -638,6 +645,7 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
                 WorkingDaysQuery.month(
                   masterId: masterId,
                   anyDayInMonth: visibleMonth,
+                  notAfter: lastDay,
                 ),
               ),
             ),
@@ -645,6 +653,7 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
     final bool Function(DateTime) isAvailable = _unionAvailability(
       workingDaysByMaster,
       today,
+      lastDay,
       overCap: overCap,
     );
 
@@ -685,7 +694,7 @@ class _SalonDateStepState extends ConsumerState<SalonDateStep> {
             isAvailable: isAvailable,
             onSelectDay: widget.onSelect,
             tappableWhenUnavailable: widget.allowAddHours
-                ? _addHoursTappable(today)
+                ? _addHoursTappable(today, lastDay)
                 : null,
             onPrevMonth: visibleMonth.isAfter(_firstMonth(today))
                 ? () => _prevMonth(today)
@@ -889,6 +898,8 @@ class _SalonMastersStepState extends ConsumerState<SalonMastersStep> {
         failure: error is Failure ? error : UnknownFailure(cause: error),
         onRetry: () {
           ref.invalidate(salonStaffMastersRosterProvider(widget.salonId));
+          // keepalive-safe: this widget watches the same key in this build, so
+          // the element is listened to when it is invalidated.
           ref.invalidate(salonMasterServiceCoverageProvider(coverageArgs));
         },
       );
@@ -1139,7 +1150,7 @@ class _SalonCollapsedSlotsState extends ConsumerState<_SalonCollapsedSlots> {
         ? ref.watch(
             salonEffectiveScheduleProvider(
               addHours.salonId,
-              _rosterRange(widget.date),
+              _rosterRange(widget.date, kyivToday(ref.read(clockProvider))),
             ).select(
               (AsyncValue<Map<String, List<EffectiveDay>>> v) =>
                   _rosterDayOf(v.value, widget.masterId, widget.date),
@@ -1147,75 +1158,81 @@ class _SalonCollapsedSlotsState extends ConsumerState<_SalonCollapsedSlots> {
           )
         : null;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(
-        VelvetSpacing.lg,
-        VelvetSpacing.sm,
-        VelvetSpacing.lg,
-        VelvetSpacing.xxl,
+    const EdgeInsets padding = EdgeInsets.fromLTRB(
+      VelvetSpacing.lg,
+      VelvetSpacing.sm,
+      VelvetSpacing.lg,
+      VelvetSpacing.xxl,
+    );
+    final Widget body = slotsAsync.when(
+      loading: () => const Center(
+        key: ValueKey<String>('salon-create-booking-collapsed-loading'),
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: VelvetSpacing.xl),
+          child: CircularProgressIndicator(color: BrandColors.accent),
+        ),
       ),
-      child: slotsAsync.when(
-        loading: () => const Center(
-          key: ValueKey<String>('salon-create-booking-collapsed-loading'),
-          child: Padding(
-            padding: EdgeInsets.symmetric(vertical: VelvetSpacing.xl),
-            child: CircularProgressIndicator(color: BrandColors.accent),
-          ),
-        ),
-        error: (Object e, StackTrace _) => ErrorState(
-          key: const Key('salon-create-booking-collapsed-error'),
-          failure: e is Failure ? e : UnknownFailure(cause: e),
-          onRetry: () => ref.invalidate(salonMasterDaySlotsProvider(query)),
-        ),
-        data: (List<BookingSlot> slots) {
-          if (slots.isEmpty) {
-            if (addHours != null) {
-              return SingleChildScrollView(
-                child: NoSlotsEmptyState(
-                  key: const Key('salon-create-booking-collapsed-add-hours'),
-                  onChangeDate: addHours.onChangeDate,
-                  onAddHours: _addHours,
-                  message: addHoursEmptyMessage(l10n, rosterDay),
-                ),
-              );
-            }
-            return Center(
-              key: const ValueKey<String>(
-                'salon-create-booking-collapsed-empty',
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: VelvetSpacing.xl),
-                child: Text(
-                  l10n.bookingNoSlotsTitle,
-                  style: VelvetText.bodyStrong(),
-                  textAlign: TextAlign.center,
-                ),
+      error: (Object e, StackTrace _) => ErrorState(
+        key: const Key('salon-create-booking-collapsed-error'),
+        failure: e is Failure ? e : UnknownFailure(cause: e),
+        onRetry: () => ref.invalidate(salonMasterDaySlotsProvider(query)),
+      ),
+      data: (List<BookingSlot> slots) {
+        if (slots.isEmpty) {
+          if (addHours != null) {
+            return SingleChildScrollView(
+              child: NoSlotsEmptyState(
+                key: const Key('salon-create-booking-collapsed-add-hours'),
+                onChangeDate: addHours.onChangeDate,
+                onAddHours: _addHours,
+                message: addHoursEmptyMessage(l10n, rosterDay),
               ),
             );
           }
-          final Widget groups = _slotGroups(
-            l10n,
-            slots,
-            _selected,
-            widget.onPick,
-            'salon-collapsed-slot-chip',
-          );
-          if (addHours == null) return groups;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              groups,
-              const SizedBox(height: VelvetSpacing.lg),
-              AddMoreHoursLink(
-                key: const Key('salon-create-booking-collapsed-add-more'),
-                onTap: _addHours,
+          return Center(
+            key: const ValueKey<String>('salon-create-booking-collapsed-empty'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: VelvetSpacing.xl),
+              child: Text(
+                l10n.bookingNoSlotsTitle,
+                style: VelvetText.bodyStrong(),
+                textAlign: TextAlign.center,
               ),
-            ],
+            ),
           );
-        },
-      ),
+        }
+        final Widget groups = _slotGroups(
+          l10n,
+          slots,
+          _selected,
+          widget.onPick,
+          'salon-collapsed-slot-chip',
+        );
+        if (addHours == null) return groups;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            groups,
+            const SizedBox(height: VelvetSpacing.lg),
+            AddMoreHoursLink(
+              key: const Key('salon-create-booking-collapsed-add-more'),
+              onTap: _addHours,
+            ),
+          ],
+        );
+      },
     );
+    // A full day of times is taller than a small phone: the grid scrolls, with
+    // the padding inside the viewport so chip shadows are not cut (phase 780).
+    if (slotsAsync.value?.isNotEmpty ?? false) {
+      return SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        padding: padding,
+        child: RepaintBoundary(child: body),
+      );
+    }
+    return Padding(padding: padding, child: body);
   }
 }
 
@@ -1348,7 +1365,10 @@ class _SalonMasterTileState extends ConsumerState<_SalonMasterTile> {
         ? ownTitle
         : masterRoleLabel(m.type, l10n);
     final double? rating = m.reviewCount > 0 ? m.avgRating : null;
-    final String ratingLabel = rating?.toStringAsFixed(1) ?? '—';
+    final String ratingLabel = switch (rating) {
+      final double r => ratingText(r, l10n.localeName),
+      null => '—',
+    };
 
     // 2026-09-18 real-device fix — eager, not lazy-on-expand: watched
     // unconditionally so a covering master with genuinely zero free time
@@ -1378,7 +1398,7 @@ class _SalonMasterTileState extends ConsumerState<_SalonMasterTile> {
         ? ref.watch(
             salonEffectiveScheduleProvider(
               widget.addHoursSalonId!,
-              _rosterRange(widget.date),
+              _rosterRange(widget.date, kyivToday(ref.read(clockProvider))),
             ).select(
               (AsyncValue<Map<String, List<EffectiveDay>>> v) =>
                   _rosterDayOf(v.value, m.masterId, widget.date),

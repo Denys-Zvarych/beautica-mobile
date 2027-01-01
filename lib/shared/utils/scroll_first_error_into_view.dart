@@ -1,5 +1,11 @@
 import 'package:flutter/material.dart';
 
+/// No scroll animation when the system asks for animations to be off.
+Duration _scrollDuration(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context)
+    ? Duration.zero
+    : const Duration(milliseconds: 250);
+
 /// After a failed `Form.validate()`: scrolls the first [FormField] under
 /// [formContext] that reports an error towards the TOP of the viewport.
 ///
@@ -33,7 +39,24 @@ void scrollFirstFormErrorIntoView(BuildContext? formContext) {
     Scrollable.ensureVisible(
       found,
       alignment: 0.1,
-      duration: const Duration(milliseconds: 250),
+      duration: _scrollDuration(found),
+      curve: Curves.easeOut,
+    );
+  });
+}
+
+/// Scrolls the widget holding [key] wholly into view, with [margin] around it
+/// (room for its shadow), once the current frame has laid it out — for a
+/// submit error box at the end of a long page, above a pinned button. Moves
+/// nothing when it is already visible; a no-op when it is gone.
+void scrollIntoViewAfterFrame(GlobalKey key, {double margin = 0}) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    final BuildContext? context = key.currentContext;
+    final RenderObject? box = context?.findRenderObject();
+    if (context == null || box is! RenderBox || !box.attached) return;
+    box.showOnScreen(
+      rect: (Offset.zero & box.size).inflate(margin),
+      duration: _scrollDuration(context),
       curve: Curves.easeOut,
     );
   });

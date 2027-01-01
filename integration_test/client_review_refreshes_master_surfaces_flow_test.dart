@@ -62,6 +62,7 @@ import 'package:beautica_mobile/features/master/presentation/public_master_revie
 import 'package:beautica_mobile/features/master/presentation/widgets/master_profile_tabs.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/profile_tab_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -150,7 +151,7 @@ void main() {
 
       expect(
         _textOf(tester, _ratingValue),
-        FakeBackend.kPublicMasterAvgRatingBeforeReview.toStringAsFixed(1),
+        ratingText(FakeBackend.kPublicMasterAvgRatingBeforeReview, 'uk'),
         reason: 'the pre-review rating, straight off GET /masters/master-aaa',
       );
       expect(
@@ -194,7 +195,7 @@ void main() {
       await openReviews(tester);
       expect(
         _textOf(tester, _summaryAverage),
-        FakeBackend.kPublicMasterAvgRatingBeforeReview.toStringAsFixed(1),
+        ratingText(FakeBackend.kPublicMasterAvgRatingBeforeReview, 'uk'),
       );
       expect(find.byKey(const Key('master-review-pub-r1')), findsOneWidget);
       expect(
@@ -301,7 +302,7 @@ void main() {
       );
       expect(
         _textOf(tester, _ratingValue),
-        FakeBackend.kPublicMasterAvgRatingAfterReview.toStringAsFixed(1),
+        ratingText(FakeBackend.kPublicMasterAvgRatingAfterReview, 'uk'),
         reason:
             'THE REPORTED BUG: the rating still read the pre-review value after '
             'the client had just rated this master',
@@ -321,7 +322,7 @@ void main() {
       );
       expect(
         _textOf(tester, _summaryAverage),
-        FakeBackend.kPublicMasterAvgRatingAfterReview.toStringAsFixed(1),
+        ratingText(FakeBackend.kPublicMasterAvgRatingAfterReview, 'uk'),
       );
       expect(
         _ownReviewCard,

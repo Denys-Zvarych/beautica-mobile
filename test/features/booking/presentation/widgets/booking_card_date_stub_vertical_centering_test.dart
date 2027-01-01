@@ -30,6 +30,7 @@
 // never `find.byType(_DateStub)` and never `find.text` (Cyrillic labels trip
 // `scripts/forbid_cyrillic_finder.sh`).
 
+import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/booking_card.dart';
@@ -120,6 +121,11 @@ Future<void> _pumpCard(WidgetTester tester, Booking booking) async {
       body: BookingCard(booking: booking, onOpenDetails: () {}),
     ),
     width: 360,
+    overrides: <Object>[
+      // The fixtures' year, so their captions carry none.
+      // future-date-ok: fixed date judged against the pinned clockProvider only.
+      clockProvider.overrideWithValue(() => DateTime.utc(2026, 6, 15, 12)),
+    ],
   );
   await tester.pump();
 }

@@ -624,6 +624,10 @@ class _WeekTimeGridState extends State<WeekTimeGrid> {
               child: SingleChildScrollView(
                 key: WeekTimeGrid.verticalScrollKey,
                 controller: _vertical,
+                // Phase 752 — the last hour scrolls clear of the bottom bar.
+                padding: EdgeInsets.only(
+                  bottom: MediaQuery.paddingOf(context).bottom,
+                ),
                 child: SizedBox(
                   height: gridH,
                   child: Row(

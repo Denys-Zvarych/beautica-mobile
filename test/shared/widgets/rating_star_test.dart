@@ -10,7 +10,7 @@
 //      layer when fill==0 (base only), TWO layers when fill>0 (base + reveal).
 //   2. Horizontal direction — the foreground Align reveals from Alignment
 //      .centerLeft (left→right). A regression to right/centre/vertical fails.
-//   3. Label — toStringAsFixed(1) shown only when showLabel && rating != null.
+//   3. Label — ratingText shown only when showLabel && rating != null.
 //   4. Size — the size param flows to both AppIcon layers.
 //   5. Tints — base uses the muted BrandColors.faint, foreground the accent;
 //      base.color != foreground.color.
@@ -153,24 +153,26 @@ void main() {
   // ── 3. Label ──────────────────────────────────────────────────────────────
 
   group('RatingStar — numeric label', () {
-    testWidgets('showLabel:true → renders toStringAsFixed(1)', (tester) async {
+    testWidgets('showLabel:true → renders the rating through ratingText', (
+      tester,
+    ) async {
       await tester.pumpApp(const RatingStar(rating: 4.7));
       await tester.pump();
 
       expect(
-        find.text('4.7'),
+        find.text('4,7'),
         findsOneWidget,
         reason: 'label must show the rating formatted to one decimal',
       );
     });
 
-    testWidgets('rating 5.0 with label → "5.0" (one-decimal formatting)', (
+    testWidgets('rating 5.0 with label → "5,0" (one-decimal formatting)', (
       tester,
     ) async {
       await tester.pumpApp(const RatingStar(rating: 5.0));
       await tester.pump();
 
-      expect(find.text('5.0'), findsOneWidget);
+      expect(find.text('5,0'), findsOneWidget);
     });
 
     testWidgets('showLabel:false → no label text', (tester) async {
@@ -178,7 +180,7 @@ void main() {
       await tester.pump();
 
       expect(
-        find.text('4.7'),
+        find.text('4,7'),
         findsNothing,
         reason: 'no numeric label when showLabel is false',
       );

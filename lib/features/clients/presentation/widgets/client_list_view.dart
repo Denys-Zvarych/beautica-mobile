@@ -145,6 +145,17 @@ class _ClientListViewState extends ConsumerState<ClientListView> {
     );
   }
 
+  void _onSearchChanged(String raw) {
+    final ClientListController owner = ref.read(_provider.notifier);
+    _searchOwner = owner;
+    owner.setQuery(raw);
+  }
+
+  void _clearSearch() {
+    _search.clear();
+    _onSearchChanged('');
+  }
+
   @override
   void dispose() {
     _searchOwner?.cancelPendingSearch();
@@ -314,11 +325,8 @@ class _ClientListViewState extends ConsumerState<ClientListView> {
               minLengthError: l10n.clientsSearchMinLengthError,
               minLength: kClientSearchMinLength,
               maxLength: kClientSearchMaxLength,
-              onChanged: (String raw) {
-                final ClientListController owner = ref.read(_provider.notifier);
-                _searchOwner = owner;
-                owner.setQuery(raw);
-              },
+              onChanged: _onSearchChanged,
+              onClear: _clearSearch,
             ),
           ),
         Expanded(
@@ -350,10 +358,15 @@ class _ClientListViewState extends ConsumerState<ClientListView> {
     ClientListState? data,
     AppLocalizations l10n,
   ) {
+    // Phase 752 — behind a bottom bar the list adds its height (zero in the
+    // picker sheet, whose chrome consumes the inset).
+    final EdgeInsets listPadding =
+        kMyBookingsListPadding +
+        EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom);
     ListView single(Widget child, {Key? key}) => ListView(
       key: key,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: kMyBookingsListPadding,
+      padding: listPadding,
       children: <Widget>[child],
     );
 
@@ -395,7 +408,7 @@ class _ClientListViewState extends ConsumerState<ClientListView> {
     return ListView.builder(
       key: ClientListView.listKey,
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: kMyBookingsListPadding,
+      padding: listPadding,
       itemCount:
           rows.length + (data.isLoadingMore || data.loadMoreFailed ? 1 : 0),
       itemBuilder: (BuildContext context, int i) {

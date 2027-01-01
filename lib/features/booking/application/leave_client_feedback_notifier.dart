@@ -46,7 +46,7 @@ class LeaveClientFeedback extends _$LeaveClientFeedback {
     String? comment,
   }) async {
     state = const AsyncLoading<void>();
-    state = await AsyncValue.guard(
+    final AsyncValue<void> result = await AsyncValue.guard(
       () => ref
           .read(clientReviewRepositoryProvider)
           .createClientReview(
@@ -55,5 +55,7 @@ class LeaveClientFeedback extends _$LeaveClientFeedback {
             comment: comment,
           ),
     );
+    // The page can be closed mid-request (phase 780).
+    if (ref.mounted) state = result;
   }
 }

@@ -40,6 +40,10 @@ import 'package:beautica_mobile/features/review/presentation/review_surface_inva
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
+import 'package:beautica_mobile/shared/widgets/bottom_inset_spacer.dart';
+import 'package:beautica_mobile/shared/widgets/floating_footer.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
 
 import '../application/booking_detail_notifier.dart';
@@ -160,9 +164,11 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
 
     return Scaffold(
       backgroundColor: BrandColors.base,
-      // Phase 422 D2 — full SafeArea: the pinned submit CTA under the scroll
-      // must clear the edge-to-edge navigation bar. No-op at zero inset.
+      // Phase 422 D2 — the CTA must clear the edge-to-edge navigation bar: the
+      // form's [FloatingFooter] does that itself (phase 784, the content runs
+      // behind it), the other states keep their own bottom SafeArea.
       body: SafeArea(
+        bottom: false,
         child: Column(
           children: <Widget>[
             // The app's shared header (owner 2026-11-27): same 48 dp bar and
@@ -178,12 +184,18 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
             ),
             Expanded(
               child: async.when(
-                loading: () => const Center(
-                  child: CircularProgressIndicator(color: BrandColors.accent),
+                loading: () => const SafeArea(
+                  top: false,
+                  child: Center(
+                    child: CircularProgressIndicator(color: BrandColors.accent),
+                  ),
                 ),
-                error: (Object e, StackTrace _) => _ErrorState(
-                  onRetry: () =>
-                      ref.invalidate(bookingDetailProvider(widget.bookingId)),
+                error: (Object e, StackTrace _) => SafeArea(
+                  top: false,
+                  child: _ErrorState(
+                    onRetry: () =>
+                        ref.invalidate(bookingDetailProvider(widget.bookingId)),
+                  ),
                 ),
                 data: (Booking booking) => booking.canReview
                     ? _Form(
@@ -196,7 +208,7 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
                             setState(() => _rating = value),
                         onSubmit: () => _submit(booking),
                       )
-                    : const _NotReviewable(),
+                    : const SafeArea(top: false, child: _NotReviewable()),
               ),
             ),
           ],
@@ -207,7 +219,7 @@ class _LeaveReviewScreenState extends ConsumerState<LeaveReviewScreen> {
 }
 
 /// The form body — the master card, the required rating card, the optional
-/// comment card, and the pinned submit CTA.
+/// comment card, and the floating submit CTA.
 class _Form extends StatelessWidget {
   const _Form({
     required this.booking,
@@ -236,7 +248,7 @@ class _Form extends StatelessWidget {
             ? booking.salonName!
             : l10n.reviewMasterRoleIndependent);
     final String visitContext =
-        '${booking.serviceName} · ${formatFullDate(booking.startAt)}';
+        '${booking.serviceName} · ${formatFullDate(booking.startAt, now: clockNow(context))}';
 
     // The master's PUBLIC rating, surfaced here so the client can see (and
     // reach) the reviews other clients left before writing their own — the
@@ -248,8 +260,10 @@ class _Form extends StatelessWidget {
     // an unrated master looks like.
     final int reviewCount = booking.masterReviewCount ?? 0;
     final double? avgRating = booking.masterDisplayRating;
-    final String ratingLabel =
-        avgRating?.toStringAsFixed(1) ?? MasterStrip.noRatingLabel;
+    final String ratingLabel = switch (avgRating) {
+      final double r => ratingText(r, l10n.localeName),
+      null => MasterStrip.noRatingLabel,
+    };
 
     // Same guard as `BookingCounterpartyHeader._MasterStrip`: `booking_mapper`
     // can hand us an empty `masterId`, and `/masters//reviews` matches no
@@ -257,63 +271,60 @@ class _Form extends StatelessWidget {
     // client into go_router's "page not found".
     final String masterId = booking.masterId;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        Expanded(
-          child: SingleChildScrollView(
-            physics: const BouncingScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(
-              VelvetSpacing.lg,
-              VelvetSpacing.xs,
-              VelvetSpacing.lg,
-              VelvetSpacing.md,
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                MasterFeedbackCard(
-                  key: const Key('leave-review-master-card'),
-                  name: booking.masterName,
-                  roleLabel: roleLabel,
-                  visitContext: visitContext,
-                  avgRating: avgRating,
-                  reviewCount: reviewCount,
-                  avatarImageUrl: booking.masterAvatarUrl,
-                  semanticsLabel:
-                      '${l10n.bookingSummaryMasterSemantics(booking.masterName, roleLabel, ratingLabel, l10n.salonReviewCountLabel(reviewCount))}, $visitContext',
-                  // TAPPABLE per the policy on `MasterStrip.onTap` — a
-                  // review-shaped screen; the master's profile (reviews in
-                  // its «Відгуки» tab) is a natural detour, and `push` brings
-                  // the client back with the half-typed comment intact.
-                  // MAS-39: booking context → no book CTA there.
-                  onTap: masterProfileTap(context, masterId),
-                ),
-                const SizedBox(height: VelvetSpacing.lg),
-                _RatingCard(rating: rating, onChanged: onRatingChanged),
-                const SizedBox(height: VelvetSpacing.md),
-                _CommentCard(controller: comment, maxChars: maxChars),
-              ],
-            ),
-          ),
+    return FloatingFooter(
+      footer: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          VelvetSpacing.lg,
+          0,
+          VelvetSpacing.lg,
+          VelvetSpacing.md,
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            VelvetSpacing.lg,
-            0,
-            VelvetSpacing.lg,
-            VelvetSpacing.md,
-          ),
-          child: NeumorphicButton(
-            key: const Key('leave-review-submit'),
-            label: l10n.reviewSubmitCta,
-            icon: Icons.send_rounded,
-            loading: submitting,
-            onPressed: null,
-            onPressedAsync: rating > 0 ? onSubmit : null,
-          ),
+        child: NeumorphicButton(
+          key: const Key('leave-review-submit'),
+          label: l10n.reviewSubmitCta,
+          icon: Icons.send_rounded,
+          loading: submitting,
+          onPressed: null,
+          onPressedAsync: rating > 0 ? onSubmit : null,
         ),
-      ],
+      ),
+      child: SingleChildScrollView(
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(
+          VelvetSpacing.lg,
+          VelvetSpacing.xs,
+          VelvetSpacing.lg,
+          VelvetSpacing.md,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            MasterFeedbackCard(
+              key: const Key('leave-review-master-card'),
+              name: booking.masterName,
+              roleLabel: roleLabel,
+              visitContext: visitContext,
+              avgRating: avgRating,
+              reviewCount: reviewCount,
+              avatarImageUrl: booking.masterAvatarUrl,
+              semanticsLabel:
+                  '${l10n.bookingSummaryMasterSemantics(booking.masterName, roleLabel, ratingLabel, l10n.salonReviewCountLabel(reviewCount))}, $visitContext',
+              // TAPPABLE per the policy on `MasterStrip.onTap` — a
+              // review-shaped screen; the master's profile (reviews in
+              // its «Відгуки» tab) is a natural detour, and `push` brings
+              // the client back with the half-typed comment intact.
+              // MAS-39: booking context → no book CTA there.
+              onTap: masterProfileTap(context, masterId),
+            ),
+            const SizedBox(height: VelvetSpacing.lg),
+            _RatingCard(rating: rating, onChanged: onRatingChanged),
+            const SizedBox(height: VelvetSpacing.md),
+            _CommentCard(controller: comment, maxChars: maxChars),
+            // Clear of the button and the nav pill the form runs behind.
+            const BottomInsetSpacer(),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -404,6 +415,7 @@ class _CommentCard extends StatelessWidget {
                 inputFormatters: <TextInputFormatter>[
                   LengthLimitingTextInputFormatter(maxChars),
                 ],
+                scrollPadding: FloatingFooter.fieldScrollPadding(context),
                 cursorColor: BrandColors.accentDeep,
                 style: _fieldStyle,
                 buildCounter:

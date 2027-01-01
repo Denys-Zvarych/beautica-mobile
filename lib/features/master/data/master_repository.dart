@@ -224,7 +224,7 @@ final class HttpMasterRepository implements MasterRepository {
         }
         throw const ServerFailure(statusCode: null);
       }
-      return MasterMapper.fromDto(dto);
+      return MasterMapper.fromPublicDto(dto);
     } on Failure {
       rethrow;
     } on DioException catch (e, st) {

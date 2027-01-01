@@ -32,6 +32,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../../../helpers/field_focus.dart';
+
 // ---------------------------------------------------------------------------
 // Harness — pumps a single SearchableSelectField<String> and records callbacks.
 // ---------------------------------------------------------------------------
@@ -87,23 +89,26 @@ Future<_Harness> _pumpField(
       supportedLocales: AppLocalizations.supportedLocales,
       locale: const Locale('uk'),
       home: Scaffold(
-        body: Center(
-          child: SearchableSelectField<String>(
-            fieldKey: const Key('field-under-test'),
-            label: 'Категорія',
-            menuTitle: 'Категорія',
-            placeholder: 'Оберіть зі списку',
-            searchHint: 'Пошук…',
-            emptyLabel: 'Нічого не знайдено',
-            errorLabel: 'Не вдалося завантажити',
-            retryLabel: 'Спробувати знову',
-            loadingLabel: 'Завантаження…',
-            selectedLabel: selectedLabel,
-            fieldState: fieldState,
-            options: options,
-            onSelected: (v) => harness.selected = v,
-            onMenuRetry: () => harness.retryCalls++,
-          ),
+        body: Column(
+          children: <Widget>[
+            const TextField(key: Key('other_field')),
+            SearchableSelectField<String>(
+              fieldKey: const Key('field-under-test'),
+              label: 'Категорія',
+              menuTitle: 'Категорія',
+              placeholder: 'Оберіть зі списку',
+              searchHint: 'Пошук…',
+              emptyLabel: 'Нічого не знайдено',
+              errorLabel: 'Не вдалося завантажити',
+              retryLabel: 'Спробувати знову',
+              loadingLabel: 'Завантаження…',
+              selectedLabel: selectedLabel,
+              fieldState: fieldState,
+              options: options,
+              onSelected: (v) => harness.selected = v,
+              onMenuRetry: () => harness.retryCalls++,
+            ),
+          ],
         ),
       ),
     ),
@@ -138,6 +143,102 @@ Future<void> _search(WidgetTester tester, String query) async {
 }
 
 void main() {
+  group('closedBuilder (phase 785)', () {
+    Future<({List<String?> labels, List<bool> opens, List<bool> clears})> pump(
+      WidgetTester tester, {
+      String? selectedLabel,
+      bool enabled = true,
+      VoidCallback? onClear,
+    }) async {
+      final labels = <String?>[];
+      final opens = <bool>[];
+      final clears = <bool>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('uk'),
+          home: Scaffold(
+            body: SearchableSelectField<String>(
+              fieldKey: const Key('field-under-test'),
+              label: 'Категорія',
+              menuTitle: 'Категорія',
+              placeholder: 'Оберіть зі списку',
+              searchHint: 'Пошук…',
+              emptyLabel: 'Нічого не знайдено',
+              errorLabel: 'Не вдалося завантажити',
+              retryLabel: 'Спробувати знову',
+              selectedLabel: selectedLabel,
+              fieldState: SelectFieldState.idle,
+              options: _options,
+              errorText: 'помилка',
+              enabled: enabled,
+              onSelected: (_) {},
+              onMenuRetry: () {},
+              onClear: onClear,
+              closedBuilder:
+                  (
+                    BuildContext context, {
+                    String? label,
+                    VoidCallback? onOpen,
+                    VoidCallback? onClear,
+                  }) {
+                    labels.add(label);
+                    opens.add(onOpen != null);
+                    clears.add(onClear != null);
+                    return TextButton(
+                      key: const Key('own-closed'),
+                      onPressed: onOpen,
+                      child: Text(label ?? '-'),
+                    );
+                  },
+            ),
+          ),
+        ),
+      );
+      return (labels: labels, opens: opens, clears: clears);
+    }
+
+    testWidgets('replaces label, field and error line; opens the same menu', (
+      tester,
+    ) async {
+      final seen = await pump(tester, onClear: () {});
+
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('field-under-test')),
+          matching: find.byKey(const Key('own-closed')),
+        ),
+        findsOneWidget,
+      );
+      // i18n-finder-ok: the test's own `label` / `errorText` arguments
+      expect(find.text('КАТЕГОРІЯ'), findsNothing);
+      // i18n-finder-ok: the test's own `errorText` argument
+      expect(find.text('помилка'), findsNothing);
+      expect(seen.labels.last, isNull);
+      expect(seen.opens.last, isTrue);
+      expect(seen.clears.last, isFalse, reason: 'nothing to clear');
+
+      await tester.tap(find.byKey(const Key('own-closed')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('opt-MANICURE')), findsOneWidget);
+    });
+
+    testWidgets('a selection is handed over with its clear; disabled has no '
+        'open', (tester) async {
+      final seen = await pump(
+        tester,
+        selectedLabel: 'Манікюр',
+        onClear: () {},
+        enabled: false,
+      );
+
+      expect(seen.labels.last, 'Манікюр');
+      expect(seen.opens.last, isFalse);
+      expect(seen.clears.last, isTrue);
+    });
+  });
+
   // -------------------------------------------------------------------------
   // 1 — Search filtering
   // -------------------------------------------------------------------------
@@ -949,5 +1050,21 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.byKey(const Key('select-menu-loading')), findsOneWidget);
     });
+  });
+
+  testWidgets('the keyboard does not come back after the menu (778 D9)', (
+    tester,
+  ) async {
+    const Key field = Key('other_field');
+    await _pumpField(tester);
+    await tester.enterText(find.byKey(field), 'ма');
+    await tester.pump();
+    expect(fieldHasFocus(tester, find.byKey(field)), isTrue);
+
+    await _openMenu(tester);
+    await tester.tap(find.byKey(const Key('select-menu-close')));
+    await tester.pumpAndSettle();
+
+    expect(fieldHasFocus(tester, find.byKey(field)), isFalse);
   });
 }

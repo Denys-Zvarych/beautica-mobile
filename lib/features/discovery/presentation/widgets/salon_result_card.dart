@@ -1,12 +1,9 @@
 // Phase 13.4 — Salon result card.
 //
-// A neumorphic raised card for one [SalonSearchItem]: 72dp logo thumbnail, name,
-// locality, price range, and a favourite heart (SALON target). Tapping opens the
-// public salon profile (13.6) via go_router.
+// A neumorphic raised card for one [SalonSearchItem], drawn by
+// [ResultCardLayout] (phase 760), the same tree as the master card.
 //
-// CONTRACT GAPS (intentional):
-//   • `SalonSearchResult` carries NO avgRating field → the ★ rating row is
-//     OMITTED entirely (never invent a value).
+// CONTRACT:
 //   • Price range follows decision 5: render `priceMin`–`priceMax`; collapse to
 //     a single exact «N ₴» (no prefix) when the two are equal; render the
 //     open end of the surviving DIRECTION when only one bound is known
@@ -18,9 +15,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
-import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
-import 'package:beautica_mobile/core/theme/velvet_text.dart';
-import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/formatters/booking_price_labels.dart';
@@ -29,10 +23,10 @@ import '../../../booking/application/pending_service_preselection_provider.dart'
 import '../../../favorites/domain/favorite_target.dart';
 import '../../domain/salon_search_item.dart';
 import '../../domain/search_filters.dart';
-import 'favorite_heart_overlay.dart';
-import 'result_address_block.dart';
+import '../../../salon/application/salon_portfolio_notifier.dart';
+import 'result_card_layout.dart';
+import 'result_rating_row.dart';
 import 'result_card_text.dart';
-import 'result_thumbnail.dart';
 import 'search_preselection.dart';
 
 /// A single salon result card.
@@ -46,27 +40,33 @@ class SalonResultCard extends ConsumerWidget {
 
   final SalonSearchItem salon;
 
-  /// The filter set the results list was fetched with. When it carries an
-  /// active service filter ([SearchFilters.serviceTypeSlugs] non-empty), the
-  /// matching service(s) are handed to the salon booking flow so they arrive
-  /// pre-checked. Null (or no service filter) → nothing is pre-selected.
+  /// The filter set the results list was fetched with. Its service filter
+  /// ([SearchFilters.serviceTypeSlugs]) and first searched day are handed to the
+  /// salon booking flow: matching services arrive pre-checked and the calendar
+  /// opens on that month. With neither, nothing is carried.
   final SearchFilters? activeFilters;
 
   final void Function(Failure failure)? onFavoriteError;
 
-  /// Records the search service pre-selection for this salon (if a service
-  /// filter is active) so the salon booking Step 1 catalogue starts with those
-  /// service(s) pre-checked, then navigates to the public salon profile.
+  /// Records the search service pre-selection and searched day for this
+  /// salon (if a service filter or a date is active; clears an earlier payload
+  /// otherwise), then navigates to the public salon profile.
   void _openProfile(WidgetRef ref) {
     final SearchFilters? filters = activeFilters;
-    if (filters != null && filters.serviceTypeSlugs.isNotEmpty) {
-      ref
-          .read(pendingServicePreselectionControllerProvider.notifier)
-          .set(
-            targetId: salon.salonId,
-            serviceTypeSlugs: filters.serviceTypeSlugs,
-            serviceTypeLabels: resolveServiceTypeLabels(ref, filters),
-          );
+    final PendingServicePreselectionController pending = ref.read(
+      pendingServicePreselectionControllerProvider.notifier,
+    );
+    if (filters != null &&
+        (filters.serviceTypeSlugs.isNotEmpty || filters.dateFrom != null)) {
+      pending.set(
+        targetId: salon.salonId,
+        serviceTypeSlugs: filters.serviceTypeSlugs,
+        serviceTypeLabels: resolveServiceTypeLabels(ref, filters),
+        searchedDay: filters.dateFrom,
+      );
+    } else {
+      // Nothing to carry — a payload from an earlier search must not survive.
+      pending.clear();
     }
   }
 
@@ -76,7 +76,7 @@ class SalonResultCard extends ConsumerWidget {
     final String name = salon.name.isEmpty
         ? l10n.searchResultSalonFallbackName
         : salon.name;
-    // The full address renders as two muted lines (see [ResultAddressBlock]):
+    // The address is one line (see [ResultCardLayout]):
     //   1. locality = city · district, composed AT RENDER (l10n/presentation);
     //   2. street detail = the auth-gated «street, buildingNo · note» line,
     //      PRECOMPUTED at map time (SalonSearchMapper → addressLine).
@@ -92,116 +92,44 @@ class SalonResultCard extends ConsumerWidget {
     final String? services = salon.matchedServicesLine ?? salon.servicesLine;
     final String? price = _priceLabel(l10n, salon.priceMin, salon.priceMax);
 
-    // Phase 13.6: /salons/:id is now registered — the card navigates to the
-    // public salon profile. The favourite heart is rendered by
-    // [FavoriteHeartOverlay] (below) rather than inline in the `Row` — a
-    // genuine 48×48 tap target inline would eat into the `Expanded` name/
-    // meta column dp-for-dp, since the heart is the Row's last child. The
-    // `Row` keeps only an inert placeholder sized to the heart's OLD inline
-    // footprint (`FavoriteHeartOverlay.slotWidth`) so that column's width is
-    // unaffected; the overlay renders the real, tappable heart on top,
-    // spilling into the card's own padding instead. See
-    // `favorite_heart_overlay.dart`'s file header for the full contract —
-    // same fix `CatalogueServiceTile` (`service_catalogue_accordion.dart`)
-    // uses.
-    //
-    // The `Semantics` annotation lives HERE, wrapping the card's own
-    // `GestureDetector`, and NOT around the `FavoriteHeartOverlay` below.
-    // Above the overlay it would take this gesture and the heart's into one
-    // merge group, which Flutter resolves by refusing to merge either —
-    // leaving this annotation with `isButton` but no `tap` action, and the
-    // node that IS tappable with no role. See
-    // `favorite_heart_overlay.dart`'s "SEMANTICS CONTRACT" header section.
-    //
-    // It carries `button: true` and NOTHING ELSE — deliberately no
-    // `label: name`. The merged descendants already announce the name once
-    // (the name `Text` is the first child of the column below), so an
-    // explicit label here is announced a SECOND time: «Beauty Studio, Beauty
-    // Studio, Галицький, Львів, …». That stutter is PRE-EXISTING, not
-    // something this change armed: re-dumping the semantics tree from this
-    // file at `HEAD` shows the committed tree ALREADY merged and ALREADY
-    // stuttered on a node that ALREADY carried `actions: tap` + `isButton`.
-    // (An earlier revision of this note claimed the heart's gesture had
-    // suppressed the merge on `main`, leaving the duplicate dormant — that
-    // was measured on this change's intermediate draft, where the annotation
-    // sat ABOVE the overlay, and is false of `main`.) Let the content supply
-    // the label — the standard Flutter pattern. Guarded by
-    // `salon_result_card_test.dart`'s single-occurrence assertion.
-    final Widget cardBody = Semantics(
-      button: true,
-      child: GestureDetector(
-        key: Key('salon_card_${salon.salonId}'),
-        onTap: () {
-          _openProfile(ref);
-          context.pushOnce(RouteNames.salonPublicProfile(salon.salonId));
-        },
-        child: NeumorphicCard(
-          padding: const EdgeInsets.all(VelvetSpacing.md),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              ResultThumbnail(avatarUrl: salon.avatarUrl, isSalon: true),
-              const SizedBox(width: VelvetSpacing.md),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      name,
-                      // Keyed so a test can measure the name column's
-                      // laid-out width without locating it by its (fixture)
-                      // text — see `salon_result_card_favorite_heart_
-                      // tap_target_test.dart`'s "name column is unchanged"
-                      // group, which pins that width against the heart
-                      // overlay's reserved slot.
-                      key: const Key('salon_card_name'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: VelvetText.subheading(),
-                    ),
-                    ResultAddressBlock(
-                      locality: locality,
-                      streetLine: salon.addressLine,
-                    ),
-                    if (services != null) ...<Widget>[
-                      const SizedBox(height: 3),
-                      Text(
-                        services,
-                        key: const Key('salon_card_services'),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: ResultCardText.services,
-                      ),
-                    ],
-                    if (price != null) ...<Widget>[
-                      const SizedBox(height: VelvetSpacing.sm),
-                      Text(price, style: ResultCardText.price),
-                    ],
-                  ],
-                ),
-              ),
-              // Inert placeholder — reserves the heart's OLD inline footprint
-              // so the `Expanded` column above is unaffected. The real,
-              // tappable heart is the `FavoriteHeartOverlay` below, NOT this
-              // box (it paints nothing and has no gesture).
-              const SizedBox(width: FavoriteHeartOverlay.slotWidth),
-            ],
-          ),
-        ),
-      ),
-    );
-
-    // BARE — no outer `Semantics`. `cardBody` already carries it (above).
-    return FavoriteHeartOverlay(
-      body: cardBody,
-      containerPad: VelvetSpacing.md,
-      heartKey: Key('favorite_salon_${salon.salonId}'),
+    // Favourite heart, card tap, photo row and semantics: [ResultCardLayout].
+    return ResultCardLayout(
       target: FavoriteTarget(type: FavoriteTargetType.salon, id: salon.salonId),
-      // Server truth syncs the heart (syncFromServer: never overrides a toggle).
-      initialIsFavorite: salon.isFavorite,
-      semanticAddLabel: l10n.favoriteAddLabel,
-      semanticRemoveLabel: l10n.favoriteRemoveLabel,
-      onError: onFavoriteError,
+      cardKey: Key('salon_card_${salon.salonId}'),
+      nameKey: const Key('salon_card_name'),
+      servicesKey: const Key('salon_card_services'),
+      isSalon: true,
+      name: name,
+      avatarUrl: salon.avatarUrl,
+      locality: locality,
+      streetLine: salon.addressLine,
+      // D12 — one chosen service would only be repeated here.
+      services: showsServicesLine(activeFilters) ? services : null,
+      price: price,
+      rating: ResultRatingRow(
+        rating: salon.avgRating,
+        reviewCount: salon.reviewCount,
+      ),
+      isFavorite: salon.isFavorite,
+      // The salon's OWN photos only (MED-09, MED-38).
+      photos: salon.photos,
+      photoCount: salon.photoCount,
+      onFavoriteError: onFavoriteError,
+      onOpenProfile: () {
+        if (isFlightOpen(context)) return;
+        _openProfile(ref);
+        context.pushOnce(RouteNames.salonPublicProfile(salon.salonId));
+      },
+      onPhotoTap: (int i) => openResultCardViewer(
+        context,
+        ref,
+        photos: salon.photos,
+        index: i,
+        photoCount: salon.photoCount,
+        portfolio: salonPortfolioProvider(salon.salonId).future,
+        forgetFailed: (ProviderContainer c) =>
+            forgetFailedSalonPortfolio(c, salon.salonId),
+      ),
     );
   }
 

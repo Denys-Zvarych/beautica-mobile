@@ -263,10 +263,10 @@ Future<void> _applyFilterSheet(WidgetTester tester) async {
   );
 }
 
-const String _kClientRating = '4.5';
+const String _kClientRating = '4,5';
 const String _kClientCount = '(12)';
 const String _kEmDash = '—';
-const String _kZeroRating = '0.0';
+const String _kZeroRating = '0,0';
 
 void main() {
   ensureE2eBinding();
@@ -430,7 +430,7 @@ void main() {
         isFalse,
         reason:
             'go, NOT push — the bottom nav bar REPLACES the stack on a tab '
-            'switch (`_VelvetNavTile.onTap` calls `context.go`, a deliberate '
+            'switch (`VelvetBottomNavBar._routeFor` calls `context.go`, a deliberate '
             'reversal of the earlier push behaviour; see that call site). '
             '`push` grew the back stack once per tab tap, so hopping the four '
             'tabs left it four deep. A revert to `push` would make this true '
@@ -1056,7 +1056,7 @@ void main() {
         router.canPop(),
         isFalse,
         reason:
-            'go, NOT push — `_VelvetNavTile.onTap` calls `context.go`, so a '
+            'go, NOT push — `VelvetBottomNavBar._routeFor` calls `context.go`, so a '
             'tab switch REPLACES the stack instead of growing it. This is '
             'the load-bearing assertion of the unbounded-back-stack fix: '
             'under the old `push` behaviour each of the four tabs left '
@@ -1070,7 +1070,7 @@ void main() {
       // nothing to pop, and popping is not how a user leaves a tab. The bar
       // rendered on every one of the four tab screens IS the return path —
       // that is the property that makes stack-replacing `go` safe (see
-      // `_VelvetNavTile.build`'s comment), so exercising it is the point.
+      // `VelvetBottomNavBar._routeFor`'s comment), so exercising it is the point.
       await tester.tap(find.byKey(const Key('master-nav-tile-1')));
       await AppHarness.settle(tester);
 

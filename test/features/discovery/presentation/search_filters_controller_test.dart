@@ -822,6 +822,53 @@ void main() {
     });
   });
 
+  group('SearchFiltersController.setMinRating (phase 767)', () {
+    test('sets, replaces and removes the floor', () {
+      final c = _make().container;
+
+      _filters(c).setMinRating(4);
+      expect(_state(c).minRating, 4);
+      _filters(c).setMinRating(4.5);
+      expect(_state(c).minRating, 4.5);
+      _filters(c).setMinRating(null);
+      expect(_state(c).minRating, isNull);
+    });
+
+    test('keeps every other filter', () {
+      final c = _make().container;
+      _filters(c)
+        ..selectSettlement(cityId: 'city-kyiv')
+        ..setMaxPrice(900);
+
+      _filters(c).setMinRating(4.5);
+
+      expect(_state(c).cityId, 'city-kyiv');
+      expect(_state(c).maxPrice, 900);
+    });
+
+    test('clearFilters and reset remove it', () {
+      final c = _make().container;
+      _filters(c).setMinRating(4.5);
+      _filters(c).clearFilters();
+      expect(_state(c).minRating, isNull);
+
+      _filters(c).setMinRating(4.5);
+      _filters(c).reset();
+      expect(_state(c).minRating, isNull);
+    });
+
+    test('logout removes it: the next user has none', () {
+      final made = _make(auth: _authenticated);
+      final c = made.container;
+      _filters(c).setMinRating(4.5);
+      expect(_state(c).minRating, 4.5);
+
+      made.auth.emit(_unauthenticated);
+
+      expect(_state(c).minRating, isNull);
+    });
+  });
+
   group('SearchFiltersController.reset', () {
     test('clears every populated field back to const SearchFilters()', () {
       final c = _make().container;
@@ -901,6 +948,7 @@ void main() {
           ..setQuery('манікюр')
           ..toggleServiceType('NAILS')
           ..setPriceRange(min: 300, max: 900)
+          ..setMinRating(4.5)
           ..setSort(SearchSort.priceAsc);
         // Seed the sibling label + service-selection controllers too.
         c.read(searchFilterLabelsControllerProvider.notifier)
@@ -922,11 +970,7 @@ void main() {
         expect(s.query, isNull);
         expect(s.categoryKey, isNull);
         expect(s.serviceTypeSlugs, isEmpty);
-        expect(
-          s.minRating,
-          isNull,
-          reason: 'clear drops any rating floor (defensive — no public seeder)',
-        );
+        expect(s.minRating, isNull, reason: 'clear drops the rating floor');
         expect(s.minPrice, isNull);
         expect(s.maxPrice, isNull);
         expect(
@@ -1018,6 +1062,32 @@ void main() {
         const SearchFilters(),
         reason: 'a fresh session must not inherit the prior user\'s search',
       );
+    });
+  });
+
+  group('SearchFiltersController — «Коли?» (phase 762)', () {
+    test('logout removes the date: the next user has none', () {
+      final made = _make(auth: _authenticated);
+      final c = made.container;
+      _filters(c).setDates(DateTime(2027, 1, 5), DateTime(2027, 1, 9));
+      expect(_state(c).dateTo, DateTime(2027, 1, 9));
+
+      made.auth.emit(_unauthenticated);
+
+      expect(_state(c).dateFrom, isNull);
+      expect(_state(c).dateTo, isNull);
+    });
+
+    test('clearFilters and reset remove the date', () {
+      final c = _make().container;
+      final DateTime day = DateTime(2027, 1, 5);
+      _filters(c).setDates(day, day);
+      _filters(c).clearFilters();
+      expect(_state(c).dateFrom, isNull);
+
+      _filters(c).setDates(day, day);
+      _filters(c).reset();
+      expect(_state(c).dateFrom, isNull);
     });
   });
 

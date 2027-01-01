@@ -23,6 +23,10 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';
+import 'package:beautica_mobile/shared/widgets/success_secondary_button.dart';
+
+import 'result_card_layout.dart';
 
 /// Padding shared by the results list + all of its states.
 const EdgeInsets kResultsListPadding = EdgeInsets.fromLTRB(
@@ -51,33 +55,94 @@ class ResultsSkeleton extends StatelessWidget {
   }
 }
 
+/// The tree of [ResultCardLayout] with a photo row, in muted blocks (phase 760,
+/// D9). A real card without photos is shorter.
 class _SkeletonCard extends StatelessWidget {
   const _SkeletonCard();
 
+  static final Color _fill = BrandColors.faint.withValues(alpha: 0.3);
+
   static final BoxDecoration _block = BoxDecoration(
-    color: BrandColors.faint.withValues(alpha: 0.3),
+    color: _fill,
     borderRadius: BorderRadius.circular(VelvetRadii.field),
   );
+
+  static final BoxDecoration _tile = BoxDecoration(
+    color: _fill,
+    borderRadius: BorderRadius.circular(VelvetRadii.snackIcon),
+  );
+
+  static const double _pad = ResultCardLayout.pad;
 
   @override
   Widget build(BuildContext context) {
     return NeumorphicCard(
-      padding: const EdgeInsets.all(VelvetSpacing.md),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
-          Container(height: 72, width: 72, decoration: _block),
-          const SizedBox(width: VelvetSpacing.md),
-          Expanded(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              _pad,
+              _pad,
+              _pad,
+              ResultCardLayout.photoRowTopGap,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Container(height: 16, width: 140, decoration: _block),
-                const SizedBox(height: VelvetSpacing.sm),
-                Container(height: 12, width: 100, decoration: _block),
-                const SizedBox(height: VelvetSpacing.sm),
-                Container(height: 12, width: 70, decoration: _block),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Container(
+                      key: const Key('results_skeleton_avatar'),
+                      height: ResultCardLayout.avatarSize,
+                      width: ResultCardLayout.avatarSize,
+                      decoration: _block,
+                    ),
+                    const SizedBox(width: _pad),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Container(height: 16, width: 140, decoration: _block),
+                        const SizedBox(height: VelvetSpacing.sm),
+                        Container(height: 12, width: 100, decoration: _block),
+                        const SizedBox(height: VelvetSpacing.sm),
+                        Container(height: 12, width: 70, decoration: _block),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: ResultCardLayout.addressTopGap),
+                Container(height: 12, width: 180, decoration: _block),
               ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(bottom: _pad),
+            child: LayoutBuilder(
+              builder: (BuildContext _, BoxConstraints c) {
+                final double side = PortfolioRail.tileSide(
+                  c.maxWidth,
+                  gutter: _pad,
+                  peek: ResultCardLayout.photoPeek,
+                );
+                return SizedBox(
+                  key: const Key('results_skeleton_photos'),
+                  height: side,
+                  // Clips the 4th square at the card edge, as the real row does.
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    physics: const NeverScrollableScrollPhysics(),
+                    padding: const EdgeInsets.only(left: _pad),
+                    itemCount: PortfolioRail.visibleTiles + 1,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(width: PortfolioRail.gap),
+                    itemBuilder: (_, _) =>
+                        Container(width: side, decoration: _tile),
+                  ),
+                );
+              },
             ),
           ),
         ],
@@ -88,10 +153,24 @@ class _SkeletonCard extends StatelessWidget {
 
 /// «Нічого не знайдено» empty state with a «Змінити фільтри» action.
 class ResultsEmpty extends StatelessWidget {
-  const ResultsEmpty({super.key, required this.onEditFilters});
+  const ResultsEmpty({
+    super.key,
+    required this.onEditFilters,
+    this.message,
+    this.actionLabel,
+    this.onAction,
+  }) : assert((actionLabel == null) == (onAction == null));
 
   /// Invoked by the «Змінити фільтри» button (re-opens the filter controls).
   final VoidCallback onEditFilters;
+
+  /// ADDITIVE (phase 762): a reason under the title; null = none.
+  final String? message;
+
+  /// ADDITIVE (phase 762): a main button above «Змінити фільтри», which then
+  /// takes the secondary look. Null = the one button.
+  final String? actionLabel;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -116,15 +195,41 @@ class ResultsEmpty extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: VelvetText.subheading(),
               ),
+              if (message case final String text) ...<Widget>[
+                const SizedBox(height: VelvetSpacing.sm),
+                Text(
+                  text,
+                  textAlign: TextAlign.center,
+                  style: VelvetText.body(),
+                ),
+              ],
               const SizedBox(height: VelvetSpacing.lg),
+              if (actionLabel case final String label) ...<Widget>[
+                SizedBox(
+                  width: double.infinity,
+                  child: NeumorphicButton(
+                    key: const Key('results_empty_action'),
+                    label: label,
+                    onPressed: onAction,
+                  ),
+                ),
+                const SizedBox(height: VelvetSpacing.md),
+              ],
               SizedBox(
                 width: double.infinity,
-                child: NeumorphicButton(
-                  key: const Key('results_empty_edit_filters'),
-                  label: l10n.searchResultsEditFilters,
-                  icon: Icons.tune_rounded,
-                  onPressed: onEditFilters,
-                ),
+                child: actionLabel == null
+                    ? NeumorphicButton(
+                        key: const Key('results_empty_edit_filters'),
+                        label: l10n.searchResultsEditFilters,
+                        icon: Icons.tune_rounded,
+                        onPressed: onEditFilters,
+                      )
+                    : SuccessSecondaryButton(
+                        buttonKey: const Key('results_empty_edit_filters'),
+                        label: l10n.searchResultsEditFilters,
+                        icon: Icons.tune_rounded,
+                        onPressed: onEditFilters,
+                      ),
               ),
             ],
           ),

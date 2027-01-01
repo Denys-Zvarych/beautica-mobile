@@ -72,6 +72,11 @@ abstract class SalonBookingConfirmArgs with _$SalonBookingConfirmArgs {
     /// Never empty on a well-formed push — the «Підтвердити» CTA only enables
     /// once every master has a date AND a time.
     required List<SalonBookingAppointment> appointments,
+
+    /// Phase 780 (D5) — booked by an earlier, stopped run of this flow; not
+    /// submitted again, listed first on the success page.
+    @Default(<SalonBookingAppointment>[])
+    List<SalonBookingAppointment> alreadyBooked,
   }) = _SalonBookingConfirmArgs;
 }
 

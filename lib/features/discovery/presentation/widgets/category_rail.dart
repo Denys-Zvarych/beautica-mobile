@@ -80,9 +80,8 @@ class CategoryRailTile extends StatelessWidget {
   /// of the two glyph sizes so an [iconAsset] tile never clips) + gap + a
   /// 2-line label area with symmetric vertical breathing, centered. Constant
   /// across every tile so 1-line and 2-line labels yield identical-height
-  /// cards. Grew 80→92 (+12, exactly [kGlyphAssetSize] − [kGlyphSize]) when
-  /// [iconAsset] was added, to keep the same vertical breathing margin.
-  static const double kTileHeight = 92;
+  /// cards. Glyph 36 + gap 6 + two label lines at text size 1.3 (36) = 78.
+  static const double kTileHeight = 80;
 
   /// Horizontal breathing inside the card; keeps the inner content width at
   /// ~100 dp (the proven width at which the longest label wraps to two lines).

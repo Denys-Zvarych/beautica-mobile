@@ -55,16 +55,24 @@ String formatShortDay(DateTime day, {required DateTime now}) {
 /// " 2025" when the Kyiv-local [local] is not in [now]'s Kyiv year, else "".
 String _yearSuffix(DateTime local, DateTime? now) {
   if (now == null) return '';
-  final int year = toBeauticaTime(now).year;
-  return local.year == year ? '' : ' ${local.year}';
+  return yearSuffixFor(local, toBeauticaTime(now).year);
 }
+
+/// The same rule for a caller that already holds the current Kyiv [year] (from
+/// a `kyivToday` date token, which must not be converted again).
+String yearSuffixFor(DateTime local, int year) =>
+    local.year == year ? '' : ' ${local.year}';
 
 /// Formats the chosen appointment window, e.g. "вт, 14 лип · 14:00–18:30".
 ///
 /// Both instants are converted to the Europe/Kyiv wall-clock first (see
 /// [formatBookingDayHeader]) so the date and both times read at the salon's
 /// local zone rather than the raw UTC hour.
-String formatBookingWindow(DateTime start, DateTime end) {
+String formatBookingWindow(
+  DateTime start,
+  DateTime end, {
+  required DateTime now,
+}) {
   final DateTime startLocal = toBeauticaTime(start);
   final DateTime endLocal = toBeauticaTime(end);
   final String wd = weekdayAbbrev(startLocal.weekday);
@@ -73,7 +81,8 @@ String formatBookingWindow(DateTime start, DateTime end) {
       '${_twoDigits(startLocal.hour)}:${_twoDigits(startLocal.minute)}';
   final String e =
       '${_twoDigits(endLocal.hour)}:${_twoDigits(endLocal.minute)}';
-  return '$wd, ${startLocal.day} $mon · $s–$e';
+  final String year = _yearSuffix(startLocal, now);
+  return '$wd, ${startLocal.day} $mon$year · $s–$e';
 }
 
 /// Formats a bare time-of-day as "HH:mm".
@@ -85,15 +94,16 @@ String formatSlotTime(DateTime time) {
   return '${_twoDigits(local.hour)}:${_twoDigits(local.minute)}';
 }
 
-/// The chosen day spelled out in full, e.g. "понеділок, 14 липня" — full
+/// The chosen day spelled out in full, e.g. "понеділок, 14 липня" (with the
+/// year when it is not [now]'s Kyiv year) — full
 /// weekday + day + genitive full month. Used by the booking confirm/success
 /// summary cards' full-width "Дата" row so it is never abbreviated or clipped
 /// (unlike [formatBookingDayHeader]'s compact chip form).
-String formatFullDate(DateTime day) {
+String formatFullDate(DateTime day, {required DateTime now}) {
   final DateTime local = toBeauticaTime(day);
   final String wd = weekdayName(local.weekday);
   final String mon = monthGenitive(local.month);
-  return '$wd, ${local.day} $mon';
+  return '$wd, ${local.day} $mon${_yearSuffix(local, now)}';
 }
 
 /// The booked time range only (no date): [start] → `start +` [totalMinutes],
@@ -145,7 +155,8 @@ String formatSlotTimeRange(DateTime start, DateTime end) {
 // Phase 14.3 — My Bookings card date stub.
 
 /// The booking card's date-stub second line: genitive month + short weekday,
-/// e.g. "червня, ср". Sits under the big day number, so the day itself is NOT
+/// e.g. "червня, ср" (in another year than [now]'s: "червня", under it
+/// "2027, ср"). Sits under the big day number, so the day itself is NOT
 /// repeated here — the two lines read as one date:
 ///
 /// ```
@@ -161,11 +172,15 @@ String formatSlotTimeRange(DateTime start, DateTime end) {
 /// master timeline card dropped its per-card date in favour of a bare
 /// [formatSlotTimeRange]; it was deleted rather than left as an unused
 /// formatter, since its only caller was that card.)
-String formatStubDayLine(DateTime day) {
+String formatStubDayLine(DateTime day, {required DateTime now}) {
   final DateTime local = toBeauticaTime(day);
   final String mon = monthGenitive(local.month);
   final String wd = weekdayAbbrev(local.weekday);
-  return '$mon, $wd';
+  // The stub is narrow: with a year the line break is fixed, never left to the
+  // wrap.
+  return _yearSuffix(local, now).isEmpty
+      ? '$mon, $wd'
+      : '$mon\n${local.year}, $wd';
 }
 
 /// The booking card's date-stub first line: the bare Kyiv-local day number,

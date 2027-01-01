@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
+import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_sheet.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -48,7 +49,21 @@ class SortPillButton extends StatelessWidget {
     super.key,
     required this.activeSort,
     required this.onSelected,
-  });
+    this.label,
+    this.faceSize,
+  }) : assert(
+         (label == null) == (faceSize == null),
+         'SortPillButton: `label` and `faceSize` come together.',
+       );
+
+  /// ADDITIVE (phase 759): non-null → a pill with the icon and this short name
+  /// of the picked sort (the full name is still spoken). `null` (default) → the
+  /// raised square with the icon only.
+  final String? label;
+
+  /// ADDITIVE (phase 759), with [label] only: the visible height of the pill
+  /// (the tap target stays 48 dp).
+  final double? faceSize;
 
   /// The currently-applied ordering, announced as the control's a11y value.
   final SearchSort activeSort;
@@ -65,6 +80,8 @@ class SortPillButton extends StatelessWidget {
   );
 
   Future<void> _open(BuildContext context) async {
+    // D9 (phase 778): the keyboard must not come back when the sheet closes.
+    FocusManager.instance.primaryFocus?.unfocus();
     final SearchSort? picked = await SortOptionsSheet.show(
       context,
       active: activeSort,
@@ -83,23 +100,66 @@ class SortPillButton extends StatelessWidget {
         key: const Key('results_sort_button'),
         onTap: () => _open(context),
         behavior: HitTestBehavior.opaque,
-        child: Container(
-          height: NeumorphicIconButton.extent,
-          width: NeumorphicIconButton.extent,
-          decoration: const BoxDecoration(
-            color: BrandColors.base,
-            borderRadius: _radius,
-            boxShadow: VelvetShadows.extrudedSmall,
+        child: switch ((label, faceSize)) {
+          (final String text?, final double height?) => _pill(text, height),
+          _ => Container(
+            height: NeumorphicIconButton.extent,
+            width: NeumorphicIconButton.extent,
+            decoration: const BoxDecoration(
+              color: BrandColors.base,
+              borderRadius: _radius,
+              boxShadow: VelvetShadows.extrudedSmall,
+            ),
+            child: const Icon(
+              Icons.swap_vert_rounded,
+              color: BrandColors.textSecondary,
+              size: 22,
+            ),
           ),
-          child: const Icon(
-            Icons.swap_vert_rounded,
-            color: BrandColors.textSecondary,
-            size: 22,
-          ),
-        ),
+        },
       ),
     );
   }
+
+  /// The face of a slim `ServiceChip` with the sort icon in front and no cross:
+  /// a control, not a filter to remove.
+  Widget _pill(String text, double height) => SizedBox(
+    height: NeumorphicIconButton.extent,
+    child: Center(
+      widthFactor: 1,
+      child: Container(
+        height: height,
+        decoration: BoxDecoration(
+          color: BrandColors.base,
+          borderRadius: BorderRadius.circular(height / 2),
+          boxShadow: VelvetShadows.extrudedSmall,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const SizedBox(width: 10),
+            const Icon(
+              Icons.swap_vert_rounded,
+              color: BrandColors.textSecondary,
+              size: 16,
+            ),
+            const SizedBox(width: VelvetSpacing.xs),
+            // The full name is spoken instead.
+            ExcludeSemantics(
+              child: Text(
+                text,
+                maxLines: 1,
+                style: VelvetText.discChipLabel.copyWith(
+                  color: BrandColors.accentDeep,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 /// The sort-options modal bottom sheet.

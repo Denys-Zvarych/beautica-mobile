@@ -15,6 +15,7 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 
 import '../../calendar/domain/working_hours.dart';
 import '../../location/domain/settlement.dart';
+import '../../salon/domain/salon.dart';
 
 part 'master.freezed.dart';
 
@@ -128,6 +129,12 @@ abstract class Master with _$Master {
 
     /// UUID of the affiliated salon; `null` for [MasterType.independentMaster].
     String? salonId,
+
+    /// The affiliated salon as embedded in the same master read (the source
+    /// of [salonId]), or `null` when there is none or it could not be mapped.
+    /// The backend masks a salon-affiliated master's OWN address on the public
+    /// read, so this is where their work address comes from.
+    Salon? salon,
 
     /// Contact phone number as entered by the master.
     String? phoneNumber,

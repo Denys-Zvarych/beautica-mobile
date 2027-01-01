@@ -14,6 +14,7 @@
 // bookingConfirm), overriding [slotRepositoryProvider] with a hand-written
 // fake so no real Dio request is ever made.
 
+import 'package:flutter/rendering.dart';
 import 'dart:async';
 
 import 'package:beautica_mobile/core/errors/failures.dart';
@@ -43,9 +44,11 @@ import 'package:beautica_mobile/features/schedule/data/schedule_repository_provi
 import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
 import 'package:beautica_mobile/features/schedule/domain/weekly_schedule.dart';
 import 'package:beautica_mobile/features/services/domain/master_service.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/booking_summary_bar.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
@@ -57,6 +60,7 @@ import '../../../helpers/dim_probe.dart';
 import '../../../../integration_test/support/app_harness.dart';
 import '../../../helpers/pump_app.dart';
 import '../../../helpers/back_router.dart';
+import '../../../helpers/calendar_columns.dart';
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -111,6 +115,7 @@ BookingSlotPickerArgs _args({
   bool returnSlotToCaller = false,
   List<DateTimeRange> excludeWindows = const <DateTimeRange>[],
   String? returnRoute,
+  DateTime? initialVisibleDate,
 }) => BookingSlotPickerArgs(
   masterId: _kMaster.id,
   master: _kMaster,
@@ -121,6 +126,7 @@ BookingSlotPickerArgs _args({
   returnSlotToCaller: returnSlotToCaller,
   excludeWindows: excludeWindows,
   returnRoute: returnRoute,
+  initialVisibleDate: initialVisibleDate,
 );
 
 const WalkInGuest _kGuest = WalkInGuest(
@@ -259,6 +265,31 @@ class _FakeSlotRepository implements SlotRepository {
   }
 }
 
+/// [_FakeSlotRepository] whose slot read waits for [gate] when set.
+class _GatedSlotRepository extends _FakeSlotRepository {
+  _GatedSlotRepository(super.slotsToReturn);
+
+  Completer<void>? gate;
+  CancelToken? lastToken;
+
+  @override
+  Future<List<BookingSlot>> getMasterSlots({
+    required String masterId,
+    required List<String> serviceIds,
+    required DateTime date,
+    CancelToken? cancelToken,
+  }) async {
+    lastToken = cancelToken;
+    await gate?.future;
+    return super.getMasterSlots(
+      masterId: masterId,
+      serviceIds: serviceIds,
+      date: date,
+      cancelToken: cancelToken,
+    );
+  }
+}
+
 /// Builds the test-local router mirroring `app_router.dart`'s bookingSlots /
 /// bookingSlots/time / bookingConfirm shape, with the confirm route rendering
 /// the received [BookingConfirmArgs] as plain text so tests can assert the
@@ -321,7 +352,163 @@ GoRouter _router({required Widget dateScreen}) => GoRouter(
   ],
 );
 
+// One pinned clock for the app and for the day the test taps.
+// future-date-ok: fixed instant judged against the pinned clockProvider only.
+final DateTime _kPinnedNow = DateTime.utc(2026, 6, 15, 12);
+DateTime _pinnedClock() => _kPinnedNow;
+
 void main() {
+  group('weekday letters (phase 778 D8)', () {
+    for (final double width in <double>[360, 414]) {
+      testWidgets('${width.toInt()} dp: each over its day column', (
+        tester,
+      ) async {
+        tester.view.physicalSize = Size(width, 900);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpRoutedApp(
+          _router(dateScreen: SlotDateScreen(args: _args())),
+          overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
+            slotRepositoryProvider.overrideWith(
+              (_) => _FakeSlotRepository(const <BookingSlot>[]),
+            ),
+          ],
+        );
+        await tester.pumpAndSettle();
+
+        expectWeekdayLettersOverColumns(tester);
+      });
+    }
+  });
+
+  testWidgets('a slot of another year: the bar carries it, 320 dp at 1.3 '
+      '(778 D1)', (tester) async {
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    // future-date-ok: fixed date judged against the pinned clockProvider only.
+    final DateTime start = DateTime.utc(2027, 3, 9, 8);
+    final BookingSlot slot = BookingSlot(
+      startAt: start,
+      endAt: start.add(const Duration(minutes: 30)),
+      available: true,
+    );
+    // future-date-ok: fixed date judged against the pinned clockProvider only.
+    final DateTime now = DateTime.utc(2026, 6, 15, 12);
+    await tester.pumpRoutedApp(
+      _router(dateScreen: SlotDateScreen(args: _args())),
+      overrides: <Object>[
+        clockProvider.overrideWithValue(() => now),
+        slotRepositoryProvider.overrideWith(
+          (_) => _FakeSlotRepository(<BookingSlot>[slot]),
+        ),
+      ],
+    );
+    await tester.pumpAndSettle();
+    await tester.tapCalendarDay(15);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('booking-summary-cta')));
+    await tester.pumpAndSettle();
+    final Finder chip = find.byType(SlotChip);
+    await tester.ensureVisible(chip);
+    await tester.tap(chip);
+    await tester.pumpAndSettle();
+
+    final String window = formatBookingWindow(
+      start,
+      start.add(Duration(minutes: _kService.durationMinutes)),
+      now: now,
+    );
+    // i18n-finder-ok: the date label under test
+    expect(window, startsWith('вт, 9 бер 2027 · 10:00'));
+    final Finder label = find.text(window);
+    expect(label, findsOneWidget);
+    expect(
+      tester
+          .renderObject<RenderParagraph>(
+            find.descendant(of: label, matching: find.byType(RichText)),
+          )
+          .didExceedMaxLines,
+      isFalse,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  group('SlotPicker.reload (phase 780)', () {
+    (ProviderContainer, _FakeSlotRepository) make() {
+      final _FakeSlotRepository fake = _FakeSlotRepository(<BookingSlot>[]);
+      final ProviderContainer container = ProviderContainer(
+        overrides: [slotRepositoryProvider.overrideWith((_) => fake)],
+      );
+      addTearDown(container.dispose);
+      addTearDown(container.listen(slotPickerProvider, (_, _) {}).close);
+      return (container, fake);
+    }
+
+    test('asks for the same master, services and day; clears the pick', () async {
+      final (ProviderContainer container, _FakeSlotRepository fake) = make();
+      final SlotPicker picker = container.read(slotPickerProvider.notifier);
+      // future-date-ok: a bare day token handed to a fake, never compared to now.
+      final DateTime day = DateTime(2027, 3, 9);
+      await picker.loadSlots(
+        masterId: 'master-9',
+        serviceIds: <String>['svc-a', 'svc-b'],
+        date: day,
+      );
+      // future-date-ok: fixture instant handed to a fake, never compared to now.
+      final DateTime at = DateTime.utc(2027, 3, 9, 13);
+      picker.selectSlot(
+        BookingSlot(
+          startAt: at,
+          endAt: at.add(const Duration(hours: 1)),
+          available: true,
+        ),
+      );
+
+      await picker.reload();
+
+      expect(fake.callCount, 2);
+      expect(fake.lastMasterId, 'master-9');
+      expect(fake.lastServiceIds, <String>['svc-a', 'svc-b']);
+      expect(fake.lastDate, day);
+      expect(container.read(slotPickerProvider).selectedSlot, isNull);
+    });
+
+    test('page left while the list loads again: cancelled, no error', () async {
+      final _GatedSlotRepository fake = _GatedSlotRepository(<BookingSlot>[]);
+      final ProviderContainer container = ProviderContainer(
+        overrides: [slotRepositoryProvider.overrideWith((_) => fake)],
+      );
+      container.listen(slotPickerProvider, (_, _) {});
+      final SlotPicker picker = container.read(slotPickerProvider.notifier);
+      await picker.loadSlots(
+        masterId: 'master-9',
+        serviceIds: <String>['svc-a'],
+        // future-date-ok: a bare day token handed to a fake, never compared to now.
+        date: DateTime(2027, 3, 9),
+      );
+      fake.gate = Completer<void>();
+      final Future<void> reload = picker.reload();
+
+      container.dispose();
+      fake.gate!.complete();
+
+      await expectLater(reload, completes);
+      expect(fake.lastToken!.isCancelled, isTrue);
+    });
+
+    test('without a chosen day it sends nothing', () async {
+      final (ProviderContainer container, _FakeSlotRepository fake) = make();
+
+      await container.read(slotPickerProvider.notifier).reload();
+
+      expect(fake.callCount, 0);
+    });
+  });
+
   group('SlotDateScreen', () {
     testWidgets('tapping an available day loads that day\'s slots', (
       tester,
@@ -331,11 +518,14 @@ void main() {
 
       await tester.pumpRoutedApp(
         router,
-        overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+        overrides: <Object>[
+          clockProvider.overrideWithValue(_pinnedClock),
+          slotRepositoryProvider.overrideWith((_) => fake),
+        ],
       );
       await tester.pumpAndSettle();
 
-      final DateTime today = kyivToday(DateTime.now);
+      final DateTime today = kyivToday(_pinnedClock);
       final Finder todayCell = find.byKey(
         Key('booking-calendar-day-${today.day}'),
       );
@@ -377,11 +567,14 @@ void main() {
 
         await tester.pumpRoutedApp(
           router,
-          overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+          overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
+            slotRepositoryProvider.overrideWith((_) => fake),
+          ],
         );
         await tester.pumpAndSettle();
 
-        final DateTime today = kyivToday(DateTime.now);
+        final DateTime today = kyivToday(_pinnedClock);
         await tester.tapCalendarDay(today.day);
         await tester.pumpAndSettle();
 
@@ -414,11 +607,14 @@ void main() {
 
         await tester.pumpRoutedApp(
           router,
-          overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+          overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
+            slotRepositoryProvider.overrideWith((_) => fake),
+          ],
         );
         await tester.pumpAndSettle();
 
-        final DateTime today = kyivToday(DateTime.now);
+        final DateTime today = kyivToday(_pinnedClock);
         await tester.tapCalendarDay(today.day);
         await tester.pumpAndSettle();
 
@@ -452,11 +648,14 @@ void main() {
 
       await tester.pumpRoutedApp(
         router,
-        overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+        overrides: <Object>[
+          clockProvider.overrideWithValue(_pinnedClock),
+          slotRepositoryProvider.overrideWith((_) => fake),
+        ],
       );
       await tester.pumpAndSettle();
 
-      final DateTime today = kyivToday(DateTime.now);
+      final DateTime today = kyivToday(_pinnedClock);
       await tester.tapCalendarDay(today.day);
       await tester.pumpAndSettle();
 
@@ -479,7 +678,7 @@ void main() {
       'a day the working-days fetch marks working:false cannot be selected '
       'and never loads slots',
       (tester) async {
-        final DateTime today = kyivToday(DateTime.now);
+        final DateTime today = kyivToday(_pinnedClock);
         final DateTime todayDateOnly = DateTime(
           today.year,
           today.month,
@@ -494,7 +693,10 @@ void main() {
 
         await tester.pumpRoutedApp(
           router,
-          overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+          overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
+            slotRepositoryProvider.overrideWith((_) => fake),
+          ],
         );
         await tester.pumpAndSettle();
 
@@ -542,7 +744,7 @@ void main() {
       'service is disabled once the calendar is service-scoped (Phase 14.20 '
       'availability-aware gate) — never tappable, never loads slots',
       (tester) async {
-        final DateTime today = kyivToday(DateTime.now);
+        final DateTime today = kyivToday(_pinnedClock);
         final DateTime todayDateOnly = DateTime(
           today.year,
           today.month,
@@ -565,7 +767,10 @@ void main() {
 
         await tester.pumpRoutedApp(
           router,
-          overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+          overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
+            slotRepositoryProvider.overrideWith((_) => fake),
+          ],
         );
         await tester.pumpAndSettle();
 
@@ -614,7 +819,7 @@ void main() {
       'a day the service-scoped working-days query marks working:true stays '
       'enabled and loads its slots on tap',
       (tester) async {
-        final DateTime today = kyivToday(DateTime.now);
+        final DateTime today = kyivToday(_pinnedClock);
         final fake = _FakeSlotRepository(
           const <BookingSlot>[],
           // Availability-aware mode reports EVERY day working:true here.
@@ -624,7 +829,10 @@ void main() {
 
         await tester.pumpRoutedApp(
           router,
-          overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+          overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
+            slotRepositoryProvider.overrideWith((_) => fake),
+          ],
         );
         await tester.pumpAndSettle();
 
@@ -666,7 +874,10 @@ void main() {
 
         await tester.pumpRoutedApp(
           router,
-          overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+          overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
+            slotRepositoryProvider.overrideWith((_) => fake),
+          ],
         );
         await tester.pumpAndSettle();
 
@@ -698,7 +909,10 @@ void main() {
 
         await tester.pumpRoutedApp(
           router,
-          overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+          overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
+            slotRepositoryProvider.overrideWith((_) => fake),
+          ],
         );
         await tester.pumpAndSettle();
 
@@ -743,7 +957,7 @@ void main() {
         // computed off a bare `DateTime.now().month` would be the HOST's
         // month and can disagree with the screen's near a month boundary in
         // any non-Kyiv zone.
-        final DateTime today = kyivToday(DateTime.now);
+        final DateTime today = kyivToday(_pinnedClock);
         // The 15th of NEXT month is unconditionally in the future regardless
         // of when this test runs; the 16th is its always-working sibling.
         final DateTime nextMonth = DateTime(today.year, today.month + 1, 1);
@@ -763,7 +977,10 @@ void main() {
 
         await tester.pumpRoutedApp(
           router,
-          overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+          overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
+            slotRepositoryProvider.overrideWith((_) => fake),
+          ],
         );
         await tester.pumpAndSettle();
 
@@ -834,7 +1051,7 @@ void main() {
       // Kyiv "today", not the DEVICE's today — see the note on the
       // working:false future-day case above; the screen's own `_today` is
       // Kyiv-anchored, so this walk must start from the same calendar.
-      final DateTime today = kyivToday(DateTime.now);
+      final DateTime today = kyivToday(_pinnedClock);
       DateTime target = DateTime(today.year, today.month + 1, 1);
       int monthsAhead = 1;
       while (DateTime(target.year, target.month + 1, 0).day < 29) {
@@ -847,7 +1064,10 @@ void main() {
 
       await tester.pumpRoutedApp(
         router,
-        overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+        overrides: <Object>[
+          clockProvider.overrideWithValue(_pinnedClock),
+          slotRepositoryProvider.overrideWith((_) => fake),
+        ],
       );
       await tester.pumpAndSettle();
 
@@ -880,7 +1100,7 @@ void main() {
       'a day silently absent from the working-days response defaults to '
       'non-working (conservative fallback), never tappable',
       (tester) async {
-        final DateTime today = kyivToday(DateTime.now);
+        final DateTime today = kyivToday(_pinnedClock);
         final DateTime todayDateOnly = DateTime(
           today.year,
           today.month,
@@ -892,7 +1112,10 @@ void main() {
 
         await tester.pumpRoutedApp(
           router,
-          overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+          overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
+            slotRepositoryProvider.overrideWith((_) => fake),
+          ],
         );
         await tester.pumpAndSettle();
 
@@ -933,7 +1156,10 @@ void main() {
 
         await tester.pumpRoutedApp(
           router,
-          overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+          overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
+            slotRepositoryProvider.overrideWith((_) => fake),
+          ],
           // Disable Riverpod's default retry-on-build-failure: otherwise an
           // automatic retry can fire mid-`pumpAndSettle` (still failing,
           // since `workingDaysErrorToThrow` isn't cleared yet) and inflate
@@ -980,7 +1206,10 @@ void main() {
 
         await tester.pumpRoutedApp(
           router,
-          overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+          overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
+            slotRepositoryProvider.overrideWith((_) => fake),
+          ],
           retry: (int _, Object _) => null,
         );
         await tester.pumpAndSettle();
@@ -1034,7 +1263,10 @@ void main() {
 
         await tester.pumpRoutedApp(
           router,
-          overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+          overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
+            slotRepositoryProvider.overrideWith((_) => fake),
+          ],
           retry: (int _, Object _) => null,
         );
         await tester.pumpAndSettle();
@@ -1091,7 +1323,10 @@ void main() {
 
         await tester.pumpRoutedApp(
           router,
-          overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+          overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
+            slotRepositoryProvider.overrideWith((_) => fake),
+          ],
         );
         // Single pump: the fetch is gated in-flight, nothing settled yet.
         await tester.pump();
@@ -1123,7 +1358,10 @@ void main() {
 
         await tester.pumpRoutedApp(
           router,
-          overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+          overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
+            slotRepositoryProvider.overrideWith((_) => fake),
+          ],
         );
         await tester.pumpAndSettle();
 
@@ -1177,6 +1415,7 @@ void main() {
         await tester.pumpRoutedApp(
           router,
           overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
             slotRepositoryProvider.overrideWith((_) => fake),
             isClientProvider.overrideWith((ref) => false),
           ],
@@ -1205,11 +1444,11 @@ void main() {
         // `!` is deliberate: the fixture defines a non-null rating, and this
         // assertion must stay strict — falling back to the `—` placeholder
         // here would let a regression that drops the rating pass silently.
-        final String ratingLabel = _kMaster.avgRating!.toStringAsFixed(1);
+        final String ratingLabel = ratingText(_kMaster.avgRating!, 'uk');
         expect(
           find.descendant(of: masterStrip, matching: find.text(ratingLabel)),
           findsOneWidget,
-          reason: 'showRating:true must render avgRating.toStringAsFixed(1)',
+          reason: 'showRating:true must render avgRating through ratingText',
         );
 
         expect(
@@ -1232,7 +1471,10 @@ void main() {
 
       await tester.pumpRoutedApp(
         router,
-        overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+        overrides: <Object>[
+          clockProvider.overrideWithValue(_pinnedClock),
+          slotRepositoryProvider.overrideWith((_) => fake),
+        ],
       );
       await tester.pumpAndSettle();
 
@@ -1245,7 +1487,7 @@ void main() {
       expect(find.byType(SlotTimeScreen), findsNothing);
 
       // Select today, then advance.
-      final DateTime today = kyivToday(DateTime.now);
+      final DateTime today = kyivToday(_pinnedClock);
       await tester.tapCalendarDay(today.day);
       await tester.pumpAndSettle();
       await tester.tap(cta);
@@ -1266,6 +1508,7 @@ void main() {
         await tester.pumpRoutedApp(
           router,
           overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
             slotRepositoryProvider.overrideWith((_) => fake),
             if (isClient != null)
               isClientProvider.overrideWith((ref) => isClient),
@@ -1361,7 +1604,7 @@ void main() {
       ) async {
         await pumpDateScreen(tester, args: _args(), isClient: true);
 
-        await tester.tapCalendarDay(kyivToday(DateTime.now).day);
+        await tester.tapCalendarDay(kyivToday(_pinnedClock).day);
         await tester.pumpAndSettle();
 
         await tester.tap(find.byType(MasterStrip));
@@ -1408,7 +1651,7 @@ void main() {
   // "past day, untappable" rule (`day.isBefore(_today)`) and the calendar's
   // "today" ring. Every OTHER test in this file (no `clockProvider`
   // override, so the widget reads the REAL device clock) computes its own
-  // "today" via `kyivToday(DateTime.now)` too — mobile-qa fix, 2026-08:
+  // "today" via `kyivToday(_pinnedClock)` too — mobile-qa fix, 2026-08:
   // these used to read a bare `DateTime.now()`, which disagrees with the
   // widget's Kyiv-anchored `_today` for roughly a third of every 24h window
   // (UTC ~21:00–24:00, when Kyiv has already rolled to the next calendar
@@ -1470,6 +1713,106 @@ void main() {
     );
   });
 
+  group('SlotDateScreen — the booking horizon (phase 762 D3 / 763 D5)', () {
+    testWidgets('24 months ahead is reachable, then › is disabled; day 1 is '
+        'tappable, day 2 is past the horizon', (tester) async {
+      // future-date-ok: this IS the fake clockProvider "now"; Kyiv today is 2 August 2026, so the last bookable day is 1 August 2028.
+      final DateTime clockInstant = DateTime.utc(2026, 8, 1, 22, 30);
+      // "Working" for every day it is asked about: only the horizon can stop
+      // day 2.
+      final _FakeSlotRepository fake = _FakeSlotRepository(
+        const <BookingSlot>[],
+      );
+      final router = _router(dateScreen: SlotDateScreen(args: _args()));
+      await tester.pumpRoutedApp(
+        router,
+        overrides: <Object>[
+          slotRepositoryProvider.overrideWith((_) => fake),
+          clockProvider.overrideWithValue(() => clockInstant),
+        ],
+      );
+      await tester.pumpAndSettle();
+      final Finder next = find.byKey(const Key('booking-calendar-next-month'));
+      // A disabled chevron has no gesture at all.
+      bool enabled() => find
+          .descendant(of: next, matching: find.byType(GestureDetector))
+          .evaluate()
+          .isNotEmpty;
+      DateTime month() => tester
+          .widget<MonthCalendar>(
+            find.byKey(const Key('booking-month-calendar')),
+          )
+          .visibleMonth;
+      Finder handler(int d) => find.descendant(
+        of: find.byKey(Key('booking-calendar-day-$d')),
+        matching: find.byType(GestureDetector),
+      );
+
+      for (int i = 0; i < 24; i++) {
+        expect(enabled(), isTrue, reason: 'step $i');
+        // A month before the last is asked for whole.
+        expect(
+          fake.lastWorkingDaysTo,
+          DateTime(month().year, month().month + 1, 0),
+        );
+        await tester.tap(next);
+        await tester.pumpAndSettle();
+      }
+      expect(month(), DateTime(2028, 8));
+      expect(enabled(), isFalse);
+      await tester.tap(next, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(month(), DateTime(2028, 8));
+
+      expect(fake.lastWorkingDaysFrom, DateTime(2028, 8, 1));
+      expect(fake.lastWorkingDaysTo, DateTime(2028, 8, 1));
+      expect(handler(1), findsOneWidget);
+      expect(handler(2), findsNothing);
+    });
+  });
+
+  group('SlotDateScreen — opens on the searched month (phase 763)', () {
+    // future-date-ok: fake clockProvider "now"; Kyiv today is 10 August 2026.
+    final DateTime clockInstant = DateTime.utc(2026, 8, 10, 9);
+
+    for (final (String name, DateTime? searched, DateTime expected)
+        in <(String, DateTime?, DateTime)>[
+          // future-date-ok: all relative to the pinned clock above.
+          (
+            'a day two months ahead',
+            DateTime(2026, 10, 20),
+            DateTime(2026, 10),
+          ),
+          // future-date-ok: past relative to the pinned clock.
+          ('a past day', DateTime(2026, 5, 3), DateTime(2026, 8)),
+          // future-date-ok: past the pinned horizon.
+          ('a day past the horizon', DateTime(2029, 3, 1), DateTime(2028, 8)),
+          ('no day', null, DateTime(2026, 8)),
+        ]) {
+      testWidgets('$name → the right month, no day selected', (tester) async {
+        final router = _router(
+          dateScreen: SlotDateScreen(args: _args(initialVisibleDate: searched)),
+        );
+        await tester.pumpRoutedApp(
+          router,
+          overrides: <Object>[
+            slotRepositoryProvider.overrideWith(
+              (_) => _FakeSlotRepository(const <BookingSlot>[]),
+            ),
+            clockProvider.overrideWithValue(() => clockInstant),
+          ],
+        );
+        await tester.pumpAndSettle();
+
+        final MonthCalendar calendar = tester.widget<MonthCalendar>(
+          find.byKey(const Key('booking-month-calendar')),
+        );
+        expect(calendar.visibleMonth, expected);
+        expect(calendar.selected, isNull);
+      });
+    }
+  });
+
   group('SlotTimeScreen', () {
     // `.utc` (mobile-qa 2026-08-03): these are genuine instants — a slot's
     // start/end — read only via `.hour` (bucketing) and `formatSlotTime`
@@ -1502,13 +1845,16 @@ void main() {
       WidgetTester tester, {
       required BookingSlotPickerArgs args,
       bool? isClient,
+      _FakeSlotRepository? slots,
     }) async {
-      final fake = _FakeSlotRepository(<BookingSlot>[available, unavailable]);
+      final fake =
+          slots ?? _FakeSlotRepository(<BookingSlot>[available, unavailable]);
       final router = _router(dateScreen: SlotDateScreen(args: args));
 
       await tester.pumpRoutedApp(
         router,
         overrides: <Object>[
+          clockProvider.overrideWithValue(_pinnedClock),
           slotRepositoryProvider.overrideWith((_) => fake),
           if (isClient != null)
             isClientProvider.overrideWith((ref) => isClient),
@@ -1521,13 +1867,64 @@ void main() {
       // fixture list ([available], [unavailable]) no matter which date is
       // requested, so the exact tapped day-of-month is irrelevant to the
       // fixture that ends up in `slotPickerProvider.slots`.
-      final DateTime today = kyivToday(DateTime.now);
+      final DateTime today = kyivToday(_pinnedClock);
       await tester.tapCalendarDay(today.day);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
       await tester.pumpAndSettle();
 
       return router;
+    }
+
+    // Phase 780 — what the time page shows behind a refused time.
+    for (final String outcome in <String>['offline', 'no time left']) {
+      testWidgets('reload: a ring and no old list while it loads, then '
+          '$outcome; the button stays off', (tester) async {
+        final _GatedSlotRepository slots = _GatedSlotRepository(<BookingSlot>[
+          available,
+        ]);
+        await pumpTimeScreen(tester, args: _args(), slots: slots);
+        final Finder chip = find.byType(SlotChip);
+        await tester.tap(chip);
+        await tester.pumpAndSettle();
+        bool enabled() => tester
+            .widget<BookingSummaryBar>(find.byType(BookingSummaryBar))
+            .enabled;
+        expect(enabled(), isTrue);
+        final ProviderContainer container = ProviderScope.containerOf(
+          tester.element(find.byType(SlotTimeScreen)),
+        );
+
+        slots.gate = Completer<void>();
+        unawaited(container.read(slotPickerProvider.notifier).reload());
+        await tester.pump();
+
+        expect(chip, findsNothing);
+        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        expect(enabled(), isFalse);
+
+        if (outcome == 'offline') {
+          slots.errorToThrow = const NetworkFailure();
+        } else {
+          slots.slotsToReturn = <BookingSlot>[];
+        }
+        slots.gate!.complete();
+        await tester.pumpAndSettle();
+
+        final AppLocalizations l10n = AppLocalizations.of(
+          tester.element(find.byType(SlotTimeScreen)),
+        );
+        expect(
+          find.text(
+            outcome == 'offline'
+                ? l10n.bookingDayUnavailableState
+                : l10n.bookingNoSlotsTitle,
+          ),
+          findsOneWidget,
+        );
+        expect(chip, findsNothing);
+        expect(enabled(), isFalse);
+      });
     }
 
     // Regression test (feature addition, updated for the Phase 14.1
@@ -1607,7 +2004,7 @@ void main() {
         // `_DayHeaderChip` is gone: its day-label text must be ABSENT, not
         // just unlocated. Using the real formatter (not a hardcoded string)
         // keeps this assertion locale-agnostic per mobile-qa M2.
-        final DateTime today = kyivToday(DateTime.now);
+        final DateTime today = kyivToday(_pinnedClock);
         final DateTime todayDateOnly = DateTime(
           today.year,
           today.month,
@@ -1670,7 +2067,7 @@ void main() {
         // `!` is deliberate: the fixture defines a non-null rating, and this
         // assertion must stay strict — falling back to the `—` placeholder
         // here would let a regression that drops the rating pass silently.
-        final String ratingLabel = _kMaster.avgRating!.toStringAsFixed(1);
+        final String ratingLabel = ratingText(_kMaster.avgRating!, 'uk');
         expect(
           find.descendant(of: masterStrip, matching: find.text(ratingLabel)),
           findsOneWidget,
@@ -1719,6 +2116,7 @@ void main() {
         await tester.pumpRoutedApp(
           dateRouter,
           overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
             slotRepositoryProvider.overrideWith((_) => fakeDate),
           ],
         );
@@ -1788,11 +2186,14 @@ void main() {
 
         await tester.pumpRoutedApp(
           router,
-          overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+          overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
+            slotRepositoryProvider.overrideWith((_) => fake),
+          ],
         );
         await tester.pumpAndSettle();
 
-        final DateTime today = kyivToday(DateTime.now);
+        final DateTime today = kyivToday(_pinnedClock);
         await tester.tapCalendarDay(today.day);
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('booking-summary-cta')));
@@ -1828,11 +2229,14 @@ void main() {
 
         await tester.pumpRoutedApp(
           router,
-          overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+          overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
+            slotRepositoryProvider.overrideWith((_) => fake),
+          ],
         );
         await tester.pumpAndSettle();
 
-        final DateTime today = kyivToday(DateTime.now);
+        final DateTime today = kyivToday(_pinnedClock);
         await tester.tapCalendarDay(today.day);
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('booking-summary-cta')));
@@ -2083,6 +2487,7 @@ void main() {
     await tester.pumpRoutedApp(
       router,
       overrides: <Object>[
+        clockProvider.overrideWithValue(_pinnedClock),
         slotRepositoryProvider.overrideWith(
           (_) => _FakeSlotRepository(const <BookingSlot>[]),
         ),
@@ -2145,7 +2550,10 @@ void main() {
       );
       await tester.pumpRoutedApp(
         router,
-        overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+        overrides: <Object>[
+          clockProvider.overrideWithValue(_pinnedClock),
+          slotRepositoryProvider.overrideWith((_) => fake),
+        ],
       );
       await tester.pumpAndSettle();
     }
@@ -2179,7 +2587,7 @@ void main() {
       await tester.tap(find.byKey(const Key('open-picker')));
       await tester.pumpAndSettle();
 
-      final DateTime today = kyivToday(DateTime.now);
+      final DateTime today = kyivToday(_pinnedClock);
       await tester.tapCalendarDay(today.day);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
@@ -2235,7 +2643,7 @@ void main() {
       await tester.tap(find.byKey(const Key('open-picker')));
       await tester.pumpAndSettle();
 
-      final DateTime today = kyivToday(DateTime.now);
+      final DateTime today = kyivToday(_pinnedClock);
       await tester.tapCalendarDay(today.day);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
@@ -2358,14 +2766,17 @@ void main() {
 
       await tester.pumpRoutedApp(
         router,
-        overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+        overrides: <Object>[
+          clockProvider.overrideWithValue(_pinnedClock),
+          slotRepositoryProvider.overrideWith((_) => fake),
+        ],
       );
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('open-picker')));
       await tester.pumpAndSettle();
 
-      final DateTime today = kyivToday(DateTime.now);
+      final DateTime today = kyivToday(_pinnedClock);
       await tester.tapCalendarDay(today.day);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
@@ -2471,10 +2882,13 @@ void main() {
       final router = _router(dateScreen: SlotDateScreen(args: args));
       await tester.pumpRoutedApp(
         router,
-        overrides: <Object>[slotRepositoryProvider.overrideWith((_) => fake)],
+        overrides: <Object>[
+          clockProvider.overrideWithValue(_pinnedClock),
+          slotRepositoryProvider.overrideWith((_) => fake),
+        ],
       );
       await tester.pumpAndSettle();
-      final DateTime today = kyivToday(DateTime.now);
+      final DateTime today = kyivToday(_pinnedClock);
       await tester.tapCalendarDay(today.day);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('booking-summary-cta')));
@@ -2941,11 +3355,12 @@ void main() {
       expect(chip.bottom, lessThanOrEqualTo(screen.height));
     });
 
-    // Audit-fix (mobile-security LOW): an `at=` past the 3-month horizon
+    // Audit-fix (mobile-security LOW): an `at=` past the booking horizon
     // must not open (or select in) a month beyond it.
-    testWidgets('seed ~6 months out → the last horizon month, no day or '
+    testWidgets('seed ~28 months out → the last horizon month, no day or '
         'slot selected', (tester) async {
-      final DateTime farDay = DateTime(2026, 5, 13);
+      // future-date-ok: past the pinned horizon (10 November 2027).
+      final DateTime farDay = DateTime(2028, 3, 13);
       final fake = await pumpSeeded(
         tester,
         seed: BookingCreateSeed(day: farDay, minute: 14 * 60 + 30),
@@ -2961,7 +3376,7 @@ void main() {
               find.byKey(const Key('booking-month-calendar')),
             )
             .visibleMonth,
-        DateTime(2026, 2, 1),
+        DateTime(2027, 11, 1),
       );
     });
 
@@ -3173,6 +3588,7 @@ void main() {
           router,
           push: lone ? null : RouteNames.bookingSlots,
           overrides: <Object>[
+            clockProvider.overrideWithValue(_pinnedClock),
             slotRepositoryProvider.overrideWith(
               (_) => _FakeSlotRepository(const <BookingSlot>[]),
             ),

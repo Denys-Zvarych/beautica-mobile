@@ -30,6 +30,22 @@ abstract final class PortfolioPhotoMapper {
     return out;
   }
 
+  /// Phase 759 — the photos of one search result card, under the same
+  /// drop-if-unusable rule. The host allow-list (MED-22) is enforced where the
+  /// photo is drawn (`RemoteImage`).
+  static List<PortfolioPhoto> fromSearchCards(Iterable<SearchCardPhoto> dtos) {
+    final List<PortfolioPhoto> out = <PortfolioPhoto>[];
+    for (final SearchCardPhoto dto in dtos) {
+      final PortfolioPhoto? photo = _photo(dto.id, dto.url);
+      if (photo == null) {
+        _logDropped();
+        continue;
+      }
+      out.add(photo);
+    }
+    return out;
+  }
+
   /// Maps the raw `data` object of an upload answer
   /// (`ApiResponse<MediaFileResponse>`, read by the hand-written multipart
   /// path). `null` when [data] is not a map or lacks a usable `id`/`url`.
@@ -46,7 +62,7 @@ abstract final class PortfolioPhotoMapper {
   }
 
   static void _logDropped() => log(
-    'MediaFileResponse missing id/url — dropping portfolio entry',
+    'portfolio entry missing id/url — dropping it',
     name: _tag,
     level: 900,
   );

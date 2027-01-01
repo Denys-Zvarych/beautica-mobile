@@ -31,6 +31,8 @@
 // against a date literal, and asserts only which cell is on screen, not a
 // wall-clock value. Identical under TZ=UTC and TZ=Europe/Kyiv.
 
+import 'dart:collection';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -60,6 +62,28 @@ const PeriodRangePickerStrings _strings = PeriodRangePickerStrings(
     'Грудень',
   ],
 );
+
+/// Counts every month-name read: the picker reads one per month it builds (and
+/// one to measure the header line).
+class _CountingMonthNames extends ListBase<String> {
+  int reads = 0;
+
+  @override
+  int get length => _strings.monthNames.length;
+
+  @override
+  set length(int value) => throw UnsupportedError('read only');
+
+  @override
+  String operator [](int index) {
+    reads++;
+    return _strings.monthNames[index];
+  }
+
+  @override
+  void operator []=(int index, String value) =>
+      throw UnsupportedError('read only');
+}
 
 void main() {
   /// Whether [cell] is actually WITHIN the month list's viewport.
@@ -135,5 +159,67 @@ void main() {
         isTrue,
       );
     });
+  });
+
+  group('a range far down a 25-month list (phase 763 D8)', () {
+    for (final int index in <int>[12, 23]) {
+      for (final double scale in <double>[1.0, 1.3]) {
+        testWidgets('month ${index + 1}, text scale $scale', (
+          WidgetTester tester,
+        ) async {
+          final DateTime today = kyivToday(DateTime.now);
+          final DateTime firstMonth = DateTime(today.year, today.month);
+          final DateTime start = DateTime(
+            firstMonth.year,
+            firstMonth.month + index,
+          );
+          final _CountingMonthNames names = _CountingMonthNames();
+
+          await tester.pumpApp(
+            Builder(
+              builder: (BuildContext context) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: Scaffold(
+                  body: PeriodRangePicker(
+                    firstMonth: firstMonth,
+                    firstSelectableDay: today,
+                    monthCount: 25,
+                    initialRange: DateTimeRange(start: start, end: start),
+                    strings: PeriodRangePickerStrings(
+                      title: _strings.title,
+                      emptyHint: _strings.emptyHint,
+                      saveLabel: _strings.saveLabel,
+                      backSemantic: _strings.backSemantic,
+                      weekdayShort: _strings.weekdayShort,
+                      monthNames: names,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final Finder header = find.text(
+            '${_strings.monthNames[start.month - 1]} ${start.year}',
+          );
+          expect(isInViewport(tester, header), isTrue);
+          expect(
+            isInViewport(tester, find.byKey(periodDayCellKey(start))),
+            isTrue,
+          );
+          expect(tester.takeException(), isNull);
+          if (index == 23) {
+            expect(
+              names.reads,
+              lessThanOrEqualTo(8),
+              reason: 'the months above the range must not be built',
+            );
+          }
+        });
+      }
+    }
   });
 }

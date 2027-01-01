@@ -64,6 +64,7 @@ import 'package:beautica_mobile/features/support/presentation/contact_support_sc
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 import 'package:beautica_mobile/shared/formatters/street_city_line.dart';
 import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -771,7 +772,7 @@ void main() {
     expect(source, isA<CachedNetworkImageProvider>());
     expect((source as CachedNetworkImageProvider).url, clientPhoto);
     // i18n-finder-ok: rating figure + count are wire data, not l10n copy.
-    expect(find.descendant(of: strip, matching: find.text('4.5')), findsOne);
+    expect(find.descendant(of: strip, matching: find.text('4,5')), findsOne);
     expect(find.descendant(of: strip, matching: find.text('(12)')), findsOne);
     expect(find.descendant(of: strip, matching: findAssetStar()), findsOne);
   }
@@ -833,6 +834,7 @@ void main() {
       final String window = formatBookingWindow(
         DateTime.parse(fb.bookingStartsAt),
         DateTime.parse(fb.bookingEndsAt),
+        now: clockNow(tester.element(find.byType(BookingConfirmScreen))),
       );
       expect(
         find.descendant(

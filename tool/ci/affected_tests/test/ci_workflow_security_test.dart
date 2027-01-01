@@ -27,6 +27,26 @@ List<YamlMap> _steps(YamlMap job) =>
     ((job['steps'] ?? YamlList()) as YamlList).cast<YamlMap>().toList();
 bool _secret(Object? node) =>
     jsonEncode(node).contains(RegExp(r'secrets\s*[.\[]'));
+
+/// Allow-list, so an action nobody vetted counts as cache-capable.
+bool _cacheFree(YamlMap step) {
+  if (step['uses'] == null) return true;
+  final action = '${step['uses']}'.split('@').first;
+  final inputs = step['with'] as YamlMap?;
+  if (action.startsWith('gradle/actions/')) {
+    return '${inputs?['cache-disabled']}' == 'true';
+  }
+  if (action == 'actions/setup-java') return inputs?['cache'] == null;
+  return const {
+    'actions/checkout',
+    'actions/download-artifact',
+    'actions/upload-artifact',
+    'google-github-actions/auth',
+    'r0adkll/upload-google-play',
+    './.github/actions/gradle-network-retry',
+  }.contains(action);
+}
+
 List<String> _writes(Object? permissions) => permissions is YamlMap
     ? [
         for (final e in permissions.entries)
@@ -77,6 +97,65 @@ void main() {
       }
     }
     expect(steps, greaterThan(0));
+  });
+
+  test('no job that reaches ci-trusted-secrets restores a cache', () {
+    const signed = "$_notPr && matrix.variant == 'release'";
+    const unsigned =
+        "github.event_name == 'pull_request' || matrix.variant == 'debug'";
+    const setup = './.github/actions/flutter-setup';
+    final apk = _jobs['apk']!;
+    expect(
+      apk['environment'],
+      "\${{ ($signed) && 'ci-trusted-secrets' || '' }}",
+    );
+    expect(_steps(apk).where(_secret).map((s) => s['if']), [signed, signed]);
+
+    final reached = <String>[];
+    for (final file in Directory(_dir).listSync().whereType<File>()) {
+      final name = p.basename(file.path);
+      final workflow = name == 'pr-validate.yml'
+          ? _pr
+          : loadYaml(file.readAsStringSync()) as YamlMap;
+      for (final MapEntry(key: id, value: job)
+          in (workflow['jobs'] as YamlMap).cast<String, YamlMap>().entries) {
+        // An expression could name the environment: count it as reaching.
+        if (!'${job['environment']}'.contains(RegExp(r'ci-trusted|\$\{\{'))) {
+          continue;
+        }
+        reached.add('$name:$id');
+        for (final s in _steps(job)) {
+          final uses = '${s['uses']}';
+          final cache = (s['with'] as YamlMap?)?['cache'];
+          final why = '$name:$id $uses';
+          if (uses.startsWith('gradle/actions/') ||
+              uses.startsWith('actions/setup-java@')) {
+            expect(_cacheFree(s), isTrue, reason: why);
+          }
+          if (name == 'pr-validate.yml' && id == 'apk') {
+            if (uses.startsWith('actions/cache')) {
+              expect(s['if'], unsigned, reason: why);
+            } else if (uses == setup) {
+              expect(cache, "\${{ ($unsigned) && 'true' || 'false' }}");
+            } else {
+              expect(_cacheFree(s), isTrue, reason: why);
+            }
+          } else if (job['cache-mode'] != 'none') {
+            expect(_cacheFree(s), isTrue, reason: why);
+          } else if (uses == setup) {
+            expect(cache, 'false', reason: why);
+          }
+        }
+      }
+    }
+    expect(
+      reached,
+      unorderedEquals([
+        'pr-validate.yml:apk',
+        'release-aab.yml:build',
+        'release-aab.yml:play-upload',
+      ]),
+    );
   });
 
   test('nightly: write scopes sit on their own GitHub-hosted jobs only', () {

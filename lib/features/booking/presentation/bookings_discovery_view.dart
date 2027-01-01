@@ -297,7 +297,7 @@ const EdgeInsets _kTimelineBodyPadding = EdgeInsets.fromLTRB(
   _kTimelineLeftInset,
   0,
   VelvetSpacing.lg,
-  VelvetSpacing.xxl,
+  0,
 );
 
 /// Phase 21.12 — the SALON board's body inset: [_kTimelineLeftInset] on BOTH
@@ -317,7 +317,7 @@ const EdgeInsets _kBoardBodyPadding = EdgeInsets.fromLTRB(
   _kTimelineLeftInset,
   0,
   _kTimelineLeftInset,
-  VelvetSpacing.xxl,
+  0,
 );
 
 /// The shared «Записи» discovery composition: header, count toolbar, day
@@ -2354,9 +2354,12 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
           final AsyncValue<List<EffectiveDay>>? scheduleAsync =
               _watchWeekSchedule(ref);
           return async.when(
-            loading: () =>
-                _loadingList(() => ref.invalidate(bookingsWeekProvider(query))),
+            loading: () => _loadingList(
+              context,
+              () => ref.invalidate(bookingsWeekProvider(query)),
+            ),
             error: (Object e, StackTrace _) => _errorList(
+              context,
               e,
               () => ref.invalidate(bookingsWeekProvider(query)),
             ),
@@ -2403,16 +2406,21 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
         });
     if (noBookings && !_hasUserFilters && noHours) {
       final ValueChanged<DateTime>? addHours = widget.onAddWorkingHours;
-      return MasterBookingsNoWorkingHoursState(
-        dayOff: false,
-        onAddHours: widget.canAddWorkingHours && addHours != null
-            ? () => addHours(_weekFocusDay)
-            : null,
+      // Phase 752 — centred in the area above the bar.
+      return Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
+        child: MasterBookingsNoWorkingHoursState(
+          dayOff: false,
+          onAddHours: widget.canAddWorkingHours && addHours != null
+              ? () => addHours(_weekFocusDay)
+              : null,
+        ),
       );
     }
     if (noBookings && _hasUserFilters) {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
         children: <Widget>[
           SizedBox(
             height: MediaQuery.sizeOf(context).height * 0.6,
@@ -2496,7 +2504,7 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
   }
 
   /// The loading body, shared by both layouts.
-  Widget _loadingList(VoidCallback onRetry) => ListView(
+  Widget _loadingList(BuildContext context, VoidCallback onRetry) => ListView(
     key: const Key('master-bookings-skeleton'),
     physics: const AlwaysScrollableScrollPhysics(),
     // Stays at `VelvetSpacing.lg` (24) even though the timeline body
@@ -2508,11 +2516,11 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
     // (ruler↔grid gap) = 58, so the eye tracks a 34dp card→card
     // offset, down from 24→70 = 46dp before the inset change.
     // Matching 12 here would push it back out to 46dp.
-    padding: const EdgeInsets.fromLTRB(
+    padding: EdgeInsets.fromLTRB(
       VelvetSpacing.lg,
       0,
       VelvetSpacing.lg,
-      VelvetSpacing.xxl,
+      VelvetSpacing.xxl + MediaQuery.paddingOf(context).bottom,
     ),
     children: <Widget>[
       // The escape hatch for an indefinite `AsyncLoading`, added
@@ -2541,16 +2549,19 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
   );
 
   /// The error body, shared by both layouts.
-  Widget _errorList(Object error, VoidCallback onRetry) => ListView(
-    physics: const AlwaysScrollableScrollPhysics(),
-    padding: const EdgeInsets.fromLTRB(
-      VelvetSpacing.lg,
-      0,
-      VelvetSpacing.lg,
-      VelvetSpacing.xxl,
-    ),
-    children: <Widget>[MyBookingsErrorState(error: error, onRetry: onRetry)],
-  );
+  Widget _errorList(BuildContext context, Object error, VoidCallback onRetry) =>
+      ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          VelvetSpacing.lg,
+          0,
+          VelvetSpacing.lg,
+          VelvetSpacing.xxl + MediaQuery.paddingOf(context).bottom,
+        ),
+        children: <Widget>[
+          MyBookingsErrorState(error: error, onRetry: onRetry),
+        ],
+      );
 
   // ── Build ───────────────────────────────────────────────────────────────
 
@@ -2619,6 +2630,7 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
                   // base. `fetchKey` is identity on the master member, so this line
                   // is unchanged for it. See `BookingsDayQuery.fetchKey`.
                   loading: () => _loadingList(
+                    context,
                     // keepalive-safe: this Consumer actively watches bookingsDayProvider(_liveQuery) above; fetchKey is that member (master) or the base it derives from (salon), so its listener count is never zero — no queued disposal to race (was scripts/.keepalive_family_invalidation_allow:44)
                     () => ref.invalidate(
                       bookingsDayProvider(_liveQuery.fetchKey),
@@ -2629,6 +2641,7 @@ class _BookingsDiscoveryViewState extends ConsumerState<BookingsDiscoveryView>
                   // invalidating the derivation alone would re-read the cached
                   // failure and the retry button would do nothing.
                   error: (Object e, StackTrace _) => _errorList(
+                    context,
                     e,
                     // keepalive-safe: same Consumer, same actively-watched _liveQuery.fetchKey target as the loading branch above (was scripts/.keepalive_family_invalidation_allow:45)
                     () => ref.invalidate(
@@ -3129,6 +3142,7 @@ class _Loaded extends StatelessWidget {
       // free; with one, it means this filter matches nothing on this day.
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom),
         children: <Widget>[
           SizedBox(
             height: MediaQuery.sizeOf(context).height * 0.6,
@@ -3192,6 +3206,9 @@ class _Loaded extends StatelessWidget {
                       : TimelineDensity.salon,
                   columns: columns,
                   onNoteTap: onNoteTap,
+                  // Phase 752 — inside the scroll, so the grid itself
+                  // reaches the screen's bottom edge.
+                  endPadding: VelvetSpacing.xxl,
                 ),
           ),
         ),

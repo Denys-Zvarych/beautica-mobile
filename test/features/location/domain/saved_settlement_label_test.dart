@@ -29,6 +29,20 @@ void main() {
     oblastName: oblast,
   );
 
+  group('shortSettlementLabel (phase 782)', () {
+    for (final (String full, String short) in <(String, String)>[
+      ('м. Львів, Львівська обл.', 'м. Львів'),
+      ('с. Іванівка, Шишацька громада, Полтавська обл.', 'с. Іванівка'),
+      ('м. Київ', 'м. Київ'),
+      ('Львів', 'Львів'),
+      ('Lviv, Lviv Oblast', 'Lviv'),
+    ]) {
+      test('«$full» -> «$short»', () {
+        expect(shortSettlementLabel(full), short);
+      });
+    }
+  });
+
   group('Settlement.fromSaved', () {
     test('returns null when there is no settlement name', () {
       expect(saved(name: null), isNull);

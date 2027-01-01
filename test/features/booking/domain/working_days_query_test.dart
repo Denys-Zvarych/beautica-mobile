@@ -189,6 +189,35 @@ void main() {
       expect(scoped == shape, isFalse);
     });
 
+    test('notAfter inside the month ends the window on that day', () {
+      final q = WorkingDaysQuery.month(
+        masterId: masterId,
+        anyDayInMonth: DateTime(2028, 8, 20),
+        notAfter: DateTime(2028, 8, 9, 13, 45),
+      );
+
+      expect(q.from, DateTime(2028, 8, 1));
+      expect(q.to, DateTime(2028, 8, 9));
+    });
+
+    test(
+      'notAfter after the month leaves it whole, and equals no notAfter',
+      () {
+        final bounded = WorkingDaysQuery.month(
+          masterId: masterId,
+          anyDayInMonth: DateTime(2026, 7, 15),
+          notAfter: DateTime(2028, 8, 9),
+        );
+        final plain = WorkingDaysQuery.month(
+          masterId: masterId,
+          anyDayInMonth: DateTime(2026, 7, 15),
+        );
+
+        expect(bounded.to, DateTime(2026, 7, 31));
+        expect(bounded, plain);
+      },
+    );
+
     test('resolves February correctly (leap-year-agnostic last day)', () {
       final q = WorkingDaysQuery.month(
         masterId: masterId,

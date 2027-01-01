@@ -92,13 +92,13 @@ class _$UpdateMasterServiceBandRequest extends UpdateMasterServiceBandRequest {
   @override
   final bool? clearDurationOverride;
   @override
-  final bool? notEmpty;
-  @override
   final bool? clearBandCoherent;
   @override
   final bool? clearDurationOverrideCoherent;
   @override
   final bool? bandLegal;
+  @override
+  final bool? notEmpty;
 
   factory _$UpdateMasterServiceBandRequest(
           [void Function(UpdateMasterServiceBandRequestBuilder)? updates]) =>
@@ -111,10 +111,10 @@ class _$UpdateMasterServiceBandRequest extends UpdateMasterServiceBandRequest {
       this.durationOverrideMinutes,
       this.clearBand,
       this.clearDurationOverride,
-      this.notEmpty,
       this.clearBandCoherent,
       this.clearDurationOverrideCoherent,
-      this.bandLegal})
+      this.bandLegal,
+      this.notEmpty})
       : super._();
   @override
   UpdateMasterServiceBandRequest rebuild(
@@ -135,10 +135,10 @@ class _$UpdateMasterServiceBandRequest extends UpdateMasterServiceBandRequest {
         durationOverrideMinutes == other.durationOverrideMinutes &&
         clearBand == other.clearBand &&
         clearDurationOverride == other.clearDurationOverride &&
-        notEmpty == other.notEmpty &&
         clearBandCoherent == other.clearBandCoherent &&
         clearDurationOverrideCoherent == other.clearDurationOverrideCoherent &&
-        bandLegal == other.bandLegal;
+        bandLegal == other.bandLegal &&
+        notEmpty == other.notEmpty;
   }
 
   @override
@@ -150,10 +150,10 @@ class _$UpdateMasterServiceBandRequest extends UpdateMasterServiceBandRequest {
     _$hash = $jc(_$hash, durationOverrideMinutes.hashCode);
     _$hash = $jc(_$hash, clearBand.hashCode);
     _$hash = $jc(_$hash, clearDurationOverride.hashCode);
-    _$hash = $jc(_$hash, notEmpty.hashCode);
     _$hash = $jc(_$hash, clearBandCoherent.hashCode);
     _$hash = $jc(_$hash, clearDurationOverrideCoherent.hashCode);
     _$hash = $jc(_$hash, bandLegal.hashCode);
+    _$hash = $jc(_$hash, notEmpty.hashCode);
     _$hash = $jf(_$hash);
     return _$hash;
   }
@@ -167,10 +167,10 @@ class _$UpdateMasterServiceBandRequest extends UpdateMasterServiceBandRequest {
           ..add('durationOverrideMinutes', durationOverrideMinutes)
           ..add('clearBand', clearBand)
           ..add('clearDurationOverride', clearDurationOverride)
-          ..add('notEmpty', notEmpty)
           ..add('clearBandCoherent', clearBandCoherent)
           ..add('clearDurationOverrideCoherent', clearDurationOverrideCoherent)
-          ..add('bandLegal', bandLegal))
+          ..add('bandLegal', bandLegal)
+          ..add('notEmpty', notEmpty))
         .toString();
   }
 }
@@ -209,10 +209,6 @@ class UpdateMasterServiceBandRequestBuilder
   set clearDurationOverride(bool? clearDurationOverride) =>
       _$this._clearDurationOverride = clearDurationOverride;
 
-  bool? _notEmpty;
-  bool? get notEmpty => _$this._notEmpty;
-  set notEmpty(bool? notEmpty) => _$this._notEmpty = notEmpty;
-
   bool? _clearBandCoherent;
   bool? get clearBandCoherent => _$this._clearBandCoherent;
   set clearBandCoherent(bool? clearBandCoherent) =>
@@ -228,6 +224,10 @@ class UpdateMasterServiceBandRequestBuilder
   bool? get bandLegal => _$this._bandLegal;
   set bandLegal(bool? bandLegal) => _$this._bandLegal = bandLegal;
 
+  bool? _notEmpty;
+  bool? get notEmpty => _$this._notEmpty;
+  set notEmpty(bool? notEmpty) => _$this._notEmpty = notEmpty;
+
   UpdateMasterServiceBandRequestBuilder() {
     UpdateMasterServiceBandRequest._defaults(this);
   }
@@ -241,10 +241,10 @@ class UpdateMasterServiceBandRequestBuilder
       _durationOverrideMinutes = $v.durationOverrideMinutes;
       _clearBand = $v.clearBand;
       _clearDurationOverride = $v.clearDurationOverride;
-      _notEmpty = $v.notEmpty;
       _clearBandCoherent = $v.clearBandCoherent;
       _clearDurationOverrideCoherent = $v.clearDurationOverrideCoherent;
       _bandLegal = $v.bandLegal;
+      _notEmpty = $v.notEmpty;
       _$v = null;
     }
     return this;
@@ -272,10 +272,10 @@ class UpdateMasterServiceBandRequestBuilder
           durationOverrideMinutes: durationOverrideMinutes,
           clearBand: clearBand,
           clearDurationOverride: clearDurationOverride,
-          notEmpty: notEmpty,
           clearBandCoherent: clearBandCoherent,
           clearDurationOverrideCoherent: clearDurationOverrideCoherent,
           bandLegal: bandLegal,
+          notEmpty: notEmpty,
         );
     replace(_$result);
     return _$result;

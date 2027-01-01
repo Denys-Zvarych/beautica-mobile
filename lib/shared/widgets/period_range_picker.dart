@@ -50,6 +50,8 @@
 // has exactly ONE behaviour again — tap a start, tap an end, confirm with
 // «Зберегти». Do not reintroduce a mode enum without a live caller.
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:go_router/go_router.dart';
@@ -95,7 +97,16 @@ class PeriodRangePickerStrings {
     required this.saveLabel,
     required this.weekdayShort,
     required this.monthNames,
+    this.clearLabel = '',
+    this.summaryOf,
   });
+
+  /// ADDITIVE (phase 759): the clear button's label; used only with `onClear`.
+  final String clearLabel;
+
+  /// ADDITIVE (phase 759): the header text of the chosen period (`end` is null
+  /// while only the start is picked). `null` (default) → «DD.MM – DD.MM».
+  final String Function(DateTime start, DateTime? end)? summaryOf;
 
   final String title;
   final String emptyHint;
@@ -140,7 +151,9 @@ Future<DateTimeRange?> showPeriodRangePicker(
   int monthCount = kPeriodRangePickerDefaultMonths,
   DateTime Function()? clock,
   bool allowSingleDay = false,
+  VoidCallback? onClear,
 }) {
+  assert(onClear == null || strings.clearLabel.isNotEmpty);
   return showModalBottomSheetOnce<DateTimeRange>(
     context: context,
     isScrollControlled: true,
@@ -167,6 +180,7 @@ Future<DateTimeRange?> showPeriodRangePicker(
           strings: strings,
           clock: clock,
           allowSingleDay: allowSingleDay,
+          onClear: onClear,
         ),
       );
     },
@@ -188,6 +202,7 @@ class PeriodRangePicker extends StatefulWidget {
     this.monthCount = kPeriodRangePickerDefaultMonths,
     this.clock,
     this.allowSingleDay = false,
+    this.onClear,
   }) : assert(
          maxSpanDays == null || maxSpanDays > 0,
          'maxSpanDays must be positive when set',
@@ -256,6 +271,11 @@ class PeriodRangePicker extends StatefulWidget {
   /// two-taps-required behaviour of every existing caller.
   final bool allowSingleDay;
 
+  /// ADDITIVE (phase 759): non-null → a text button at the top right while a
+  /// day is selected. It runs this and closes the sheet (result `null`).
+  /// `null` (default) → no button.
+  final VoidCallback? onClear;
+
   @override
   State<PeriodRangePicker> createState() => _PeriodRangePickerState();
 }
@@ -271,6 +291,13 @@ class _PeriodRangePickerState extends State<PeriodRangePicker> {
 
   DateTime? _start;
   DateTime? _end;
+
+  /// Height of one month's header band: the padding plus one text line.
+  double _headerHeight = 0;
+
+  static const double _headerPadding = VelvetSpacing.sm;
+  static const double _weekRowPadding = 3;
+  static const double _listBottomPadding = VelvetSpacing.xl;
 
   @override
   void initState() {
@@ -308,6 +335,32 @@ class _PeriodRangePickerState extends State<PeriodRangePicker> {
       _scrollToMonth(_start ?? _initialScrollMonth, animated: false);
     });
   }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // The month list needs exact heights (`itemExtentBuilder` and the opening
+    // jump), so the header's text line is measured the way `Text` lays it out.
+    final DefaultTextStyle defaults = DefaultTextStyle.of(context);
+    TextStyle style = defaults.style.merge(VelvetText.subheading());
+    if (MediaQuery.boldTextOf(context)) {
+      style = style.merge(const TextStyle(fontWeight: FontWeight.bold));
+    }
+    final TextPainter painter = TextPainter(
+      text: TextSpan(text: _monthLabel(_firstDay), style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      textHeightBehavior:
+          defaults.textHeightBehavior ??
+          DefaultTextHeightBehavior.maybeOf(context),
+      maxLines: 1,
+    )..layout();
+    _headerHeight = 2 * _headerPadding + painter.height;
+    painter.dispose();
+  }
+
+  String _monthLabel(DateTime month) =>
+      '${widget.strings.monthNames[month.month - 1]} ${month.year}';
 
   @override
   void dispose() {
@@ -405,8 +458,15 @@ class _PeriodRangePickerState extends State<PeriodRangePicker> {
 
   void _scrollToMonth(DateTime date, {bool animated = true}) {
     if (!_scrollController.hasClients) return;
-    final double target = _estimatedOffsetForIndex(_indexForMonth(date));
-    final double max = _scrollController.position.maxScrollExtent;
+    final double target = _offsetForIndex(_indexForMonth(date));
+    // Not `position.maxScrollExtent`: the sliver extrapolates it from the
+    // months laid out so far, which would stop short of a far-down month.
+    final double max = math.max(
+      0,
+      _offsetForIndex(widget.monthCount) +
+          _listBottomPadding -
+          _scrollController.position.viewportDimension,
+    );
     final double clamped = target.clamp(0.0, max);
     if (animated) {
       _scrollController.animateTo(
@@ -419,25 +479,22 @@ class _PeriodRangePickerState extends State<PeriodRangePicker> {
     }
   }
 
-  double _estimatedOffsetForIndex(int index) {
+  double _offsetForIndex(int index) {
     double offset = 0;
     for (int i = 0; i < index; i++) {
-      offset += _estimatedMonthHeight(_monthForIndex(i));
+      offset += _monthExtent(_monthForIndex(i));
     }
     return offset;
   }
 
-  double _estimatedMonthHeight(DateTime month) {
-    final DateTime first = DateTime(month.year, month.month, 1);
+  /// The exact height of [_monthSection] for [month].
+  double _monthExtent(DateTime month) {
     final int daysInMonth = DateTime(month.year, month.month + 1, 0).day;
-    final int leadingBlanks = first.weekday - 1;
-    final int totalCells = leadingBlanks + daysInMonth;
-    final int weekRows = (totalCells / 7).ceil();
-    const double header = 30;
-    const double weekday = 22;
-    const double rowHeight = 50;
-    const double sectionGap = VelvetSpacing.lg;
-    return header + weekday + weekRows * rowHeight + sectionGap;
+    final int leadingBlanks = DateTime(month.year, month.month, 1).weekday - 1;
+    final int weekRows = ((leadingBlanks + daysInMonth) / 7).ceil();
+    return _headerHeight +
+        weekRows * (kCalendarRowHeight + 2 * _weekRowPadding) +
+        VelvetSpacing.lg;
   }
 
   void _onTapDay(DateTime d) {
@@ -497,9 +554,12 @@ class _PeriodRangePickerState extends State<PeriodRangePicker> {
                 VelvetSpacing.md,
                 0,
                 VelvetSpacing.md,
-                VelvetSpacing.xl,
+                _listBottomPadding,
               ),
               itemCount: widget.monthCount,
+              itemExtentBuilder: (int index, _) => index < widget.monthCount
+                  ? _monthExtent(_monthForIndex(index))
+                  : null,
               itemBuilder: (BuildContext context, int index) =>
                   _monthSection(_monthForIndex(index)),
             ),
@@ -550,6 +610,27 @@ class _PeriodRangePickerState extends State<PeriodRangePicker> {
             textAlign: TextAlign.center,
             style: VelvetText.heading20,
           ),
+          if (widget.onClear case final VoidCallback clear when _start != null)
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                key: const Key('btn-range-picker-clear'),
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: VelvetSpacing.sm,
+                  ),
+                ),
+                onPressed: () {
+                  clear();
+                  context.pop();
+                },
+                child: Text(
+                  widget.strings.clearLabel,
+                  style: VelvetText.link(),
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -558,6 +639,8 @@ class _PeriodRangePickerState extends State<PeriodRangePicker> {
   Widget _rangeSummary() {
     final String text = _start == null
         ? widget.strings.emptyHint
+        : widget.strings.summaryOf != null
+        ? widget.strings.summaryOf!(_start!, _end)
         : _end == null
         ? '${_short(_start!)} – …'
         : '${_short(_start!)} – ${_short(_end!)}';
@@ -605,16 +688,21 @@ class _PeriodRangePickerState extends State<PeriodRangePicker> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              VelvetSpacing.xs,
-              VelvetSpacing.sm,
-              0,
-              VelvetSpacing.sm,
-            ),
-            child: Text(
-              '${widget.strings.monthNames[month.month - 1]} ${month.year}',
-              style: VelvetText.subheading(),
+          SizedBox(
+            height: _headerHeight,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                VelvetSpacing.xs,
+                _headerPadding,
+                0,
+                _headerPadding,
+              ),
+              child: Text(
+                _monthLabel(month),
+                maxLines: 1,
+                softWrap: false,
+                style: VelvetText.subheading(),
+              ),
             ),
           ),
           _monthGrid(month),
@@ -640,7 +728,7 @@ class _PeriodRangePickerState extends State<PeriodRangePicker> {
     for (int i = 0; i < cellDays.length; i += 7) {
       rows.add(
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
+          padding: const EdgeInsets.symmetric(vertical: _weekRowPadding),
           // `start` offset rather than `cellDays.sublist(i, i + 7)` — the slice
           // allocated a throwaway 7-element list per week row, per month, per
           // rebuild (perf P7). The row reads the same seven entries by index.

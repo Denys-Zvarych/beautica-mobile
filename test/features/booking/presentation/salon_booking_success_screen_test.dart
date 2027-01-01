@@ -13,6 +13,7 @@
 // home destination — no providers needed (the success screen is a pure
 // StatelessWidget-fed recap). Mirrors booking_confirm_test's success group.
 
+import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'dart:async';
 
 import 'package:beautica_mobile/core/security/screen_protection.dart';
@@ -48,7 +49,8 @@ Future<void> _pumpTall(WidgetTester tester) async {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
-final DateTime _kStart = DateTime(2026, 7, 20, 14);
+// future-date-ok: fixed instant read only for formatting and the pinned clock.
+final DateTime _kStart = DateTime.utc(2026, 7, 20, 11);
 const String _kSalonId = 'salon-1';
 
 const Salon _kSalon = Salon(
@@ -274,6 +276,41 @@ Future<GoRouter> _pumpMultiService(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('a booking in another year reads with its year (778 D1)', (
+    tester,
+  ) async {
+    await _pumpTall(tester);
+    final GoRouter router = _router();
+    await tester.pumpRoutedApp(
+      router,
+      overrides: <Object>[
+        // future-date-ok: fixed date judged against the pinned clockProvider only.
+        clockProvider.overrideWithValue(() => DateTime.utc(2026, 6, 15, 12)),
+        publicSalonProfileProvider(
+          _kSalonId,
+        ).overrideWith((ref) => (_kSalon, const <SalonMasterSummary>[])),
+      ],
+    );
+    router.go(
+      RouteNames.salonBookingSuccess,
+      extra: SalonBookingSuccessArgs(
+        salonId: _kSalonId,
+        appointments: <SalonBookingAppointment>[
+          SalonBookingAppointment(
+            schedule: _appt('m1', 'Олена').schedule,
+            // future-date-ok: fixed date judged against the pinned clockProvider only.
+            startAt: DateTime.utc(2027, 3, 9, 8),
+            idempotencyKey: 'key-m1',
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // i18n-finder-ok: the date label under test
+    expect(find.text('вівторок, 9 березня 2027'), findsOneWidget);
+  });
+
   // Copy regression (fix/booking-success-copy): bookings are created
   // CONFIRMED and notifications are dark until release — the subline must not
   // say the masters "will confirm" nor promise a notification.
@@ -744,7 +781,7 @@ void main() {
     // ★rating(reviewCount) — the whole point of the card-unification
     // change: the confirmed recap's identity card now shows it too.
     expect(
-      find.descendant(of: m1Card, matching: find.text('4.6')),
+      find.descendant(of: m1Card, matching: find.text('4,6')),
       findsOneWidget,
     );
     expect(
@@ -774,7 +811,7 @@ void main() {
       const ValueKey<String>('salon-success-appt-m2'),
     );
     expect(
-      find.descendant(of: m2Card, matching: find.text('4.8')),
+      find.descendant(of: m2Card, matching: find.text('4,8')),
       findsOneWidget,
     );
     expect(

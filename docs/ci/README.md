@@ -101,6 +101,7 @@ Its lock file is part of the pub-cache key (`extra-pub-key-files`).
 
 macOS never saves the SDK / pub cache (about 2 GB per entry). On a PR, flutter-action's cache is the one
 accepted cache save: a PR cache is readable only by that PR, and without it every job downloads the SDK.
+Input `cache: 'false'` (the signed `apk` leg) turns both caches off; `release-aab` `build` passes it too, on top of `cache-mode: none`.
 
 <a id="job-unit"></a>
 
@@ -148,6 +149,7 @@ APK uploads are disabled (storage quota).
 <a id="apk-gradle-cache"></a>
 
 `apk` restores the Gradle cache only; emulator shard 1 saves it off `pull_request`.
+The signed release leg (off `pull_request`) restores no cache: other `main` jobs can write it.
 
 <a id="gradle-mirror-release"></a>
 

@@ -229,6 +229,28 @@ void main() {
     expect(shortSize, longSize);
   });
 
+  testWidgets('the tile is 80 dp high (phase 785 D3)', (tester) async {
+    expect(CategoryRailTile.kTileHeight, 80);
+    for (final double scale in <double>[1, 1.3]) {
+      await tester.pumpWidget(
+        _hostScaled(
+          const CategoryRailTile(
+            icon: Icons.gesture_outlined,
+            iconAsset: BeauticaAssetIcons.categoryBrows,
+            label: _longLabel,
+            selected: false,
+            onTap: _noop,
+          ),
+          scale,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull, reason: 'text size $scale');
+      expect(tester.getSize(find.byType(CategoryRailTile)).height, 80);
+    }
+  });
+
   testWidgets('tapping the tile fires its onTap', (tester) async {
     var taps = 0;
     await tester.pumpWidget(

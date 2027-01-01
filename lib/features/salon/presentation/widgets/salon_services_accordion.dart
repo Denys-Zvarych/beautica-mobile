@@ -15,6 +15,10 @@
 // than mirrored from a live sibling widget.
 //
 // On load the first category is expanded and the rest collapsed.
+//
+// Phase 699 — with [SalonServicesAccordion.onBook] the rows are the shared
+// [CatalogueBookRow] (each with its own book button); without it they are the
+// inert [_SalonServiceRow] (salon management). Tapping a row does nothing.
 
 import 'package:flutter/material.dart';
 
@@ -23,6 +27,9 @@ import 'package:beautica_mobile/core/icons/category_icons.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
+import 'package:beautica_mobile/core/widgets/size_reveal.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/catalogue_book_row.dart';
+import 'package:beautica_mobile/features/booking/presentation/widgets/salon_service_catalogue.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/widgets/name_with_hint.dart';
 
@@ -50,19 +57,11 @@ final Expando<Map<String, String>> _hintsByCatalogue =
 /// .sliver] from a [CustomScrollView] to get genuine laziness; the per-group
 /// body is lazy in BOTH forms since the same audit (see
 /// [_SalonCategoryGroupState.build]).
-///
-/// When [onServiceTap] is supplied the service rows become tappable — tapping
-/// one picks it as the "filter the masters grid by this service" selection
-/// (see `salon_service_filter_notifier.dart`); the row whose id matches
-/// [selectedServiceId] renders in its selected (camel-outlined) state. When
-/// [onServiceTap] is null the rows are inert (the original browse-only
-/// behaviour).
 class SalonServicesAccordion extends StatelessWidget {
   const SalonServicesAccordion({
     super.key,
     required this.categories,
-    this.selectedServiceId,
-    this.onServiceTap,
+    this.onBook,
   }) : _asSliver = false;
 
   /// 2026-09-13 audit (M9) — the LAZY form, for a [CustomScrollView] host.
@@ -76,8 +75,7 @@ class SalonServicesAccordion extends StatelessWidget {
   const SalonServicesAccordion.sliver({
     super.key,
     required this.categories,
-    this.selectedServiceId,
-    this.onServiceTap,
+    this.onBook,
   }) : _asSliver = true;
 
   final List<SalonServiceCategoryEntry> categories;
@@ -86,12 +84,8 @@ class SalonServicesAccordion extends StatelessWidget {
   /// picking a constructor, never by passing a flag.
   final bool _asSliver;
 
-  /// The catalog id of the currently-selected service, or null when no service
-  /// filter is active.
-  final String? selectedServiceId;
-
-  /// Called with the tapped service. Null makes the rows inert.
-  final ValueChanged<SalonCatalogService>? onServiceTap;
+  /// Books the service with this id. `null` = no row buttons.
+  final ValueChanged<String>? onBook;
 
   /// One group plus the inter-group gap, shared verbatim by both forms so the
   /// sliver and the box render identically.
@@ -103,8 +97,7 @@ class SalonServicesAccordion extends StatelessWidget {
       child: _SalonCategoryGroup(
         category: categories[i],
         hints: hints,
-        selectedServiceId: selectedServiceId,
-        onServiceTap: onServiceTap,
+        onBook: onBook,
         // Seeds the first category open on load; the rest start
         // collapsed. Each group's own State owns this after the
         // first build, so re-builds of THIS StatelessWidget (e.g. a
@@ -147,8 +140,7 @@ class _SalonCategoryGroup extends StatefulWidget {
   const _SalonCategoryGroup({
     required this.category,
     required this.initiallyExpanded,
-    required this.selectedServiceId,
-    required this.onServiceTap,
+    required this.onBook,
     this.hints = const <String, String>{},
   });
 
@@ -157,8 +149,7 @@ class _SalonCategoryGroup extends StatefulWidget {
   /// Copy hints for the WHOLE catalogue, keyed by service id (Phase 470).
   final Map<String, String> hints;
   final bool initiallyExpanded;
-  final String? selectedServiceId;
-  final ValueChanged<SalonCatalogService>? onServiceTap;
+  final ValueChanged<String>? onBook;
 
   @override
   State<_SalonCategoryGroup> createState() => _SalonCategoryGroupState();
@@ -181,14 +172,13 @@ class _SalonCategoryGroupState extends State<_SalonCategoryGroup> {
         for (final SalonCatalogService s in cat.services)
           Padding(
             padding: const EdgeInsets.only(top: VelvetSpacing.md),
-            child: _SalonServiceRow(
-              service: s,
-              hint: widget.hints[s.id],
-              selected: widget.selectedServiceId == s.id,
-              onTap: widget.onServiceTap == null
-                  ? null
-                  : () => widget.onServiceTap!(s),
-            ),
+            child: widget.onBook == null
+                ? _SalonServiceRow(service: s, hint: widget.hints[s.id])
+                : CatalogueBookRow(
+                    row: salonCatalogueRow(s, hint: widget.hints[s.id]),
+                    onBook: widget.onBook,
+                    keyPrefix: 'salon-service',
+                  ),
           ),
       ],
     );
@@ -218,12 +208,11 @@ class _SalonCategoryGroupState extends State<_SalonCategoryGroup> {
           // "no icon" — no local isEmpty gate needed here.
           slug: cat.category,
         ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
+        SizeRevealBody(
           child: _expanded
-              ? _rows(cat)
+              // One layer for the whole category, so its rows' shadows are not
+              // repainted on every frame of the opening.
+              ? RepaintBoundary(child: _rows(cat))
               : const SizedBox(width: double.infinity, height: 0),
         ),
       ],
@@ -368,39 +357,16 @@ class _CountBadge extends StatelessWidget {
   }
 }
 
-/// A service row: a raised neumorphic tile carrying the service name + a muted
-/// duration on the left and the camel price on the right.
-///
-/// When [onTap] is non-null the row is a selectable filter control: tapping it
-/// picks (or, if already picked, clears) this service as the "show only masters
-/// who perform it" filter for the "Майстри" grid. [selected] drives the active
-/// state — a camel outline over a subtle camel wash, the name recoloured to
-/// [BrandColors.accentDeep], and a camel check badge that grows in to the left
-/// of the price (the row's height is unchanged, so the accordion never jumps).
-/// When [onTap] is null the row is inert (browse-only), matching the original
-/// read-only behaviour.
+/// The inert service row (no `onBook`): a raised neumorphic tile carrying the
+/// service name + a muted duration on the left and the camel price on the
+/// right.
 class _SalonServiceRow extends StatelessWidget {
-  const _SalonServiceRow({
-    required this.service,
-    required this.selected,
-    required this.onTap,
-    this.hint,
-  });
+  const _SalonServiceRow({required this.service, this.hint});
 
   final SalonCatalogService service;
 
   /// Phase 470 — the copy hint after the name; `null` renders as before.
   final String? hint;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  /// Subtle camel wash for the selected row's fill — the accent at low alpha
-  /// blended over the base so the tile stays a solid neumorphic surface (no
-  /// translucency) while reading as "active".
-  static final Color _selectedFill = Color.alphaBlend(
-    BrandColors.accent.withValues(alpha: 0.16),
-    BrandColors.base,
-  );
 
   /// Compact metadata scale (12.5 sp) matching the reference screen's
   /// `_MetaItem._valueStyle` in `services_list_screen.dart` — NOT the 15 sp
@@ -416,13 +382,6 @@ class _SalonServiceRow extends StatelessWidget {
   /// which visibly bulks up each row). Hoisted to a static so build() never
   /// allocates a new [TextStyle] per frame.
   static final TextStyle _nameStyle = VelvetText.svcCardName;
-
-  /// Selected-row variant of [_nameStyle] — invariant, so hoisted to a static
-  /// so build() never allocates a new [TextStyle] per frame for the selected
-  /// branch.
-  static final TextStyle _nameStyleSelected = _nameStyle.copyWith(
-    color: BrandColors.accentDeep,
-  );
 
   /// Phase 470 — the copy hint after the name (469 hint styling).
   static final TextStyle _hintStyle = _nameStyle.copyWith(
@@ -440,19 +399,15 @@ class _SalonServiceRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
     final String name = service.name;
     final String duration = service.durationLabel;
     final String price = service.priceDisplay;
 
     final Widget tile = Container(
       decoration: BoxDecoration(
-        color: selected ? _selectedFill : BrandColors.base,
+        color: BrandColors.base,
         borderRadius: BorderRadius.circular(VelvetRadii.field),
         boxShadow: VelvetShadows.extrudedSmall,
-        border: selected
-            ? Border.all(color: BrandColors.accent, width: 1.5)
-            : null,
       ),
       padding: const EdgeInsets.symmetric(
         horizontal: VelvetSpacing.sm + 4,
@@ -467,7 +422,7 @@ class _SalonServiceRow extends StatelessWidget {
               children: <Widget>[
                 NameWithHint(
                   name: name,
-                  nameStyle: selected ? _nameStyleSelected : _nameStyle,
+                  nameStyle: _nameStyle,
                   hint: hint,
                   hintStyle: _hintStyle,
                 ),
@@ -495,87 +450,21 @@ class _SalonServiceRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: VelvetSpacing.sm),
-          // Selected check badge. Wrapped in an [AnimatedSize] so it grows in
-          // horizontally to the left of the price without ever changing the
-          // row's height — the accordion never jumps as the selection moves.
-          AnimatedSize(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOutCubic,
-            alignment: Alignment.centerRight,
-            child: selected ? const _SelectedCheckBadge() : const SizedBox(),
-          ),
           Text(price, style: _priceStyle),
         ],
       ),
     );
 
-    // Inert (browse-only) when no tap handler is supplied — the original
-    // read-only behaviour. Otherwise the whole tile is a selectable filter
-    // control with a button/selected semantics node.
-    if (onTap == null) {
-      return Semantics(
-        // mobile-qa (2026-09-14) — the READ-ONLY arm carries the SAME key as
-        // the tappable arm below. It had none, and that arm is the whole of
-        // the salon-management «Послуги» tab (`_ServicesTab` there passes no
-        // `onServiceTap`), so an owner's own service rows had no
-        // locale-independent handle in ANY tier: a test could assert the
-        // category HEADER rendered and nothing further, and the only way to
-        // reach a row was `find.text(<fixture name>)`, which M2 bans. The key
-        // is identical in both arms and exactly one arm ever renders per
-        // service, so `find.byKey` still resolves to one widget.
-        key: Key('salon-service-row-${service.id}'),
-        label: '$name, $duration, $price',
-        // The label already says everything the tile shows — drop the child
-        // Texts so the row is announced exactly once.
-        excludeSemantics: true,
-        child: tile,
-      );
-    }
     return Semantics(
-      button: true,
-      selected: selected,
+      // mobile-qa (2026-09-14) — the locale-independent handle on a
+      // salon-management «Послуги» row; [CatalogueBookRow] carries the same
+      // key in the booking arm, and exactly one arm renders per service.
+      key: Key('salon-service-row-${service.id}'),
       label: '$name, $duration, $price',
-      // Announced exactly once (see the read-only arm). Excluding the
-      // children also drops the GestureDetector's tap action, so the node
-      // carries it itself.
+      // The label already says everything the tile shows — drop the child
+      // Texts so the row is announced exactly once.
       excludeSemantics: true,
-      onTap: onTap,
-      hint: selected
-          ? l10n.salonServiceFilterClearHint
-          : l10n.salonServiceFilterSelectHint,
-      child: GestureDetector(
-        key: Key('salon-service-row-${service.id}'),
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: tile,
-      ),
-    );
-  }
-}
-
-/// The small camel check badge that marks the selected service row. A raised
-/// [BrandColors.accentDeep] circle with a white tick — the same accent-on-camel
-/// vocabulary as the profile's other active affordances.
-class _SelectedCheckBadge extends StatelessWidget {
-  const _SelectedCheckBadge();
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: VelvetSpacing.sm),
-      child: Container(
-        width: 20,
-        height: 20,
-        decoration: const BoxDecoration(
-          color: BrandColors.accentDeep,
-          shape: BoxShape.circle,
-        ),
-        child: const Icon(
-          Icons.check_rounded,
-          size: 14,
-          color: BrandColors.white,
-        ),
-      ),
+      child: tile,
     );
   }
 }

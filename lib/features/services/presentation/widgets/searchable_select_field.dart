@@ -166,6 +166,17 @@ class SearchableSelectSource<T> {
   provisional;
 }
 
+/// ADDITIVE (phase 785) — draws the closed field of a [SearchableSelectField]
+/// in the caller's own shape. [onOpen] is null while the field is disabled,
+/// [onClear] while there is nothing to clear.
+typedef SelectClosedBuilder =
+    Widget Function(
+      BuildContext context, {
+      String? label,
+      VoidCallback? onOpen,
+      VoidCallback? onClear,
+    });
+
 /// A neumorphic searchable single-select dropdown field.
 ///
 /// Generic over the option value type [T]. The closed field shows
@@ -198,6 +209,7 @@ class SearchableSelectField<T> extends StatefulWidget {
     this.optionMaxLines = 1,
     this.source,
     this.onClear,
+    this.closedBuilder,
   });
 
   /// Stable key applied to the tappable closed field (interaction target).
@@ -299,6 +311,11 @@ class SearchableSelectField<T> extends StatefulWidget {
   /// — an unset settlement is a nationwide search — so that caller passes one.
   final VoidCallback? onClear;
 
+  /// ADDITIVE (phase 785) — non-null → replaces the section label, the closed
+  /// field and its error line, keyed by [fieldKey]. The sheet is unchanged.
+  /// `null` (every other caller) renders exactly as before.
+  final SelectClosedBuilder? closedBuilder;
+
   @override
   State<SearchableSelectField<T>> createState() =>
       _SearchableSelectFieldState<T>();
@@ -348,6 +365,9 @@ class _SearchableSelectFieldState<T> extends State<SearchableSelectField<T>> {
   Future<void> _openMenu(BuildContext context) async {
     final ValueChanged<T> onSelected = widget.onSelected;
     _open.value = widget;
+    // Phase 778 D9: a field focused before the menu must not get the keyboard
+    // back when it closes.
+    FocusManager.instance.primaryFocus?.unfocus();
     final T? picked = await showModalBottomSheetOnce<T>(
       context: context,
       isScrollControlled: true,
@@ -381,6 +401,19 @@ class _SearchableSelectFieldState<T> extends State<SearchableSelectField<T>> {
 
   @override
   Widget build(BuildContext context) {
+    final SelectClosedBuilder? closed = widget.closedBuilder;
+    if (closed != null) {
+      return KeyedSubtree(
+        key: widget.fieldKey,
+        child: closed(
+          context,
+          label: widget.selectedLabel,
+          onOpen: widget.enabled ? () => _openMenu(context) : null,
+          onClear: widget.selectedLabel == null ? null : widget.onClear,
+        ),
+      );
+    }
+
     final bool hasError = widget.errorText != null;
     final bool isErrorState = widget.fieldState == SelectFieldState.error;
     final bool isLoadingState = widget.fieldState == SelectFieldState.loading;

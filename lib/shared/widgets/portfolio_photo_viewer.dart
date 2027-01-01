@@ -1,3 +1,4 @@
+import 'dart:developer';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show DeviceGestureSettings;
@@ -49,7 +50,13 @@ Future<void> showPortfolioPhotoViewer(
   PortfolioPhotoReportedCheck? isReported,
   PortfolioPhotoHeroTag? heroTagOf,
   String? semanticPrefix,
+  int? totalCount,
+  Future<List<PortfolioPhoto>>? rest,
 }) {
+  // The viewer listens from its first frame; a failure before that (or a
+  // viewer the single-flight guard never opens) must not surface as an
+  // unhandled error.
+  rest?.ignore();
   final List<PortfolioPhoto> shown = List<PortfolioPhoto>.unmodifiable(
     photos.take(kPortfolioMaxPhotos),
   );
@@ -62,6 +69,8 @@ Future<void> showPortfolioPhotoViewer(
       isReported: isReported,
       heroTagOf: heroTagOf,
       semanticPrefix: semanticPrefix,
+      totalCount: totalCount,
+      rest: rest,
     ),
   );
   // Single-flight: a double-tapped tile opens ONE viewer. The probe lets a
@@ -206,6 +215,8 @@ class PortfolioPhotoViewer extends StatefulWidget {
     this.heroTagOf,
     this.onChangePhoto,
     this.semanticPrefix,
+    this.totalCount,
+    this.rest,
   }) : assert(
          onChangePhoto == null || onReport == null,
          'own photo (onChangePhoto) never carries a report',
@@ -249,6 +260,18 @@ class PortfolioPhotoViewer extends StatefulWidget {
   /// ([showProfilePhotoViewer] defers the hand-over until it is closed).
   /// `null` (the default) → chrome unchanged.
   final VoidCallback? onChangePhoto;
+
+  /// ADDITIVE (phase 759): the size of the whole portfolio, shown in the
+  /// counter while [rest] is still loading (capped at [kPortfolioMaxPhotos],
+  /// never below the number of pages). `null` (default) → the number of pages.
+  final int? totalCount;
+
+  /// ADDITIVE (phase 759): the whole portfolio, still loading. The viewer opens
+  /// at once with [photos] and appends the ones it lacks (by id, up to the
+  /// product cap) when this resolves; shown pages never move or disappear. A
+  /// failure is silent and the counter falls back to the loaded number.
+  /// Read once, when the viewer is first built. `null` (default) → nothing.
+  final Future<List<PortfolioPhoto>>? rest;
 
   static const Key pagerKey = Key('portfolio-viewer-pager');
   static const Key closeKey = Key('portfolio-viewer-close');
@@ -299,6 +322,44 @@ class _PortfolioPhotoViewerState extends State<PortfolioPhotoViewer> {
 
   /// A post-frame neighbour refresh is already queued (R2: never queue two).
   bool _refreshQueued = false;
+
+  /// The pages: [PortfolioPhotoViewer.photos], then what `rest` added.
+  late List<PortfolioPhoto> _photos = widget.photos;
+
+  /// `rest` has not resolved yet.
+  bool _restPending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final Future<List<PortfolioPhoto>>? rest = widget.rest;
+    if (rest == null) return;
+    _restPending = true;
+    rest.then(_appendRest, onError: _onRestFailed);
+  }
+
+  void _appendRest(List<PortfolioPhoto> more) {
+    if (!mounted) return;
+    final Set<String> ids = <String>{for (final p in _photos) p.id};
+    final List<PortfolioPhoto> merged = List<PortfolioPhoto>.of(_photos);
+    for (final PortfolioPhoto photo in more) {
+      if (merged.length >= kPortfolioMaxPhotos) break;
+      if (ids.add(photo.id)) merged.add(photo);
+    }
+    setState(() {
+      _photos = List<PortfolioPhoto>.unmodifiable(merged);
+      _restPending = false;
+    });
+    // The last page may just have gained a neighbour.
+    _precacheNeighbours(_index.value);
+  }
+
+  void _onRestFailed(Object error, StackTrace stack) {
+    // Never log [error]: it may carry a photo URL.
+    log('portfolio rest load failed', name: 'shared.photoViewer', level: 900);
+    if (!mounted) return;
+    setState(() => _restPending = false);
+  }
 
   int _clampedInitial() {
     final int last = math.max(0, widget.photos.length - 1);
@@ -359,7 +420,7 @@ class _PortfolioPhotoViewerState extends State<PortfolioPhotoViewer> {
     final int h = (box.height * dpr).round();
     final Set<String> window = <String>{
       for (int n = i - 1; n <= i + 1; n++)
-        if (n >= 0 && n < widget.photos.length) widget.photos[n].url,
+        if (n >= 0 && n < _photos.length) _photos[n].url,
     };
     final List<(String, int, int, String?)> stale =
         <(String, int, int, String?)>[
@@ -390,8 +451,8 @@ class _PortfolioPhotoViewerState extends State<PortfolioPhotoViewer> {
     if (box == null || !mounted) return;
     final double dpr = MediaQuery.devicePixelRatioOf(context);
     for (final int n in <int>[i - 1, i + 1]) {
-      if (n < 0 || n >= widget.photos.length) continue;
-      final PortfolioPhoto photo = widget.photos[n];
+      if (n < 0 || n >= _photos.length) continue;
+      final PortfolioPhoto photo = _photos[n];
       _track(photo.url, box, dpr, cacheKey: photo.cacheKey);
       precacheRemoteImage(
         context,
@@ -425,8 +486,14 @@ class _PortfolioPhotoViewerState extends State<PortfolioPhotoViewer> {
   @override
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
-    final List<PortfolioPhoto> photos = widget.photos;
+    final List<PortfolioPhoto> photos = _photos;
     final int total = photos.length;
+    final int counted = _restPending
+        ? math.max(
+            math.min(widget.totalCount ?? total, kPortfolioMaxPhotos),
+            total,
+          )
+        : total;
     final PortfolioPhotoReportCallback? report = widget.onReport;
     final double dpr = MediaQuery.devicePixelRatioOf(context);
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -499,7 +566,7 @@ class _PortfolioPhotoViewerState extends State<PortfolioPhotoViewer> {
                               _PageIndicator(
                                 key: PortfolioPhotoViewer.indicatorKey,
                                 index: index + 1,
-                                total: total,
+                                total: counted,
                               ),
                         ),
                       const Spacer(),
@@ -757,6 +824,10 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto> {
       borderRadius: BorderRadius.zero,
       excludeFromSemantics: true,
       fallback: _fallback,
+      // Phase 758 (D8): the tile's painted copy stands in until the original
+      // is there. The viewer evicts its originals only; the copy is the
+      // tile's.
+      paintedCopyFirst: true,
     );
     final Widget viewer = InteractiveViewer(
       transformationController: _transform,

@@ -62,6 +62,7 @@ import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/core/widgets/size_reveal.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/favorite_heart_button.dart';
 import 'package:beautica_mobile/features/favorites/domain/favorite_target.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -329,10 +330,7 @@ class _CatalogueCategorySectionState extends State<CatalogueCategorySection> {
             expanded: expanded,
           ),
         ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
+        SizeRevealBody(
           // Rows are only constructed while expanded — a collapsed category
           // pays no `CatalogueServiceTile` build cost at all.
           child: expanded

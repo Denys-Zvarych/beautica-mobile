@@ -38,10 +38,10 @@ import 'package:beautica_mobile/features/booking/presentation/master_archive_scr
 import 'package:beautica_mobile/features/booking/presentation/leave_client_feedback_screen.dart';
 import 'package:beautica_mobile/features/clients/presentation/client_card_screen.dart';
 import 'package:beautica_mobile/features/clients/presentation/clients_screen.dart';
-import 'package:beautica_mobile/features/clients/presentation/widgets/client_card_text.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -234,7 +234,7 @@ void main() {
         reason: 'no client-kind label on a walk-in detail',
       );
       expect(
-        find.descendant(of: strip, matching: find.text('4.5')),
+        find.descendant(of: strip, matching: find.text('4,5')),
         findsOneWidget,
         reason: 'CLI-101: a walk-in strip shows its phone-keyed ★ too',
       );
@@ -278,7 +278,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: composeStrip, matching: find.text('4.5')),
+        find.descendant(of: composeStrip, matching: find.text('4,5')),
         findsOneWidget,
       );
       expect(
@@ -547,7 +547,7 @@ void main() {
       await AppHarness.settle(tester);
       final AppLocalizations l10n = l10nOf(tester, ClientCardScreen);
       String chipText(double avg, int count) =>
-          '${formatClientRatingAvg(avg)} · ${l10n.clientRatingCount(count)}';
+          '${ratingText(avg, 'uk')} · ${l10n.clientRatingCount(count)}';
       final Finder chip = find.byKey(ClientCardScreen.ratingChipKey);
       expect(
         find.descendant(of: chip, matching: find.text(chipText(4.0, 1))),
@@ -597,10 +597,10 @@ void main() {
       await AppHarness.tapVisible(tester, find.byKey(ClientCardScreen.backKey));
       await AppHarness.pumpUntilFound(
         tester,
-        find.descendant(of: clientRow, matching: find.text('4.5')),
+        find.descendant(of: clientRow, matching: find.text('4,5')),
       );
       expect(
-        find.descendant(of: clientRow, matching: find.text('4.5')),
+        find.descendant(of: clientRow, matching: find.text('4,5')),
         findsOneWidget,
         reason: 'a client review must refetch the «Клієнти» list',
       );

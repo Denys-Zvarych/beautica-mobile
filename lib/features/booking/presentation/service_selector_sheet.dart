@@ -155,8 +155,9 @@ class _ServiceSelectorSheetState extends ConsumerState<ServiceSelectorSheet> {
   /// The one-shot search pre-selection for THIS master. Captured (read-only,
   /// via [peekFor]) in [initState] so it is available synchronously before the
   /// catalogue resolves — [_seedOnce] matches it against the resolved services.
-  /// Null when the client did not arrive from a search with an active service
-  /// filter, or the pending payload targeted a different provider.
+  /// Null when the client did not arrive from a search with a service filter or
+  /// a date, or the pending payload targeted a different provider. Its
+  /// `searchedDay` opens the date step on that month.
   PendingServicePreselection? _preselection;
 
   /// Set by [_seedOnce] when [widget.autoAdvance] is true and
@@ -394,6 +395,7 @@ class _ServiceSelectorSheetState extends ConsumerState<ServiceSelectorSheet> {
         masterId: widget.masterId,
         master: master,
         services: selected,
+        initialVisibleDate: _preselection?.searchedDay,
       ),
     );
   }

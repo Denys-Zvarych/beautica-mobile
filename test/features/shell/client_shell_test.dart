@@ -236,7 +236,7 @@ void main() {
     });
 
     testWidgets(
-      'active home AppIcon carries BrandColors.accentDeep ColorFilter',
+      'active home AppIcon carries the cream of the capsule ColorFilter',
       (tester) async {
         await tester.pumpWidget(bar(activeIndex: 0));
 
@@ -254,10 +254,10 @@ void main() {
 
         expect(
           filledPic.colorFilter,
-          equals(const ColorFilter.mode(Color(0xFF6A4A28), BlendMode.srcIn)),
+          equals(const ColorFilter.mode(Color(0xFFF5EDE0), BlendMode.srcIn)),
           reason:
-              'Active home AppIcon must be tinted BrandColors.accentDeep '
-              '(0xFF6A4A28).',
+              'Active home AppIcon must be tinted cream '
+              '(0xFFF5EDE0).',
         );
       },
     );
@@ -388,7 +388,7 @@ void main() {
     // forgets to pass `color:` to AppIcon — is caught immediately.
     //
     // BrandColors.muted  = 0xFF9A8367  (inactive)
-    // BrandColors.accentDeep = 0xFF6A4A28  (active)
+    // BrandColors.white      = 0xFFF5EDE0  (active, on the capsule)
 
     testWidgets(
       'inactive favorites AppIcon (index 1) carries BrandColors.muted ColorFilter',
@@ -418,7 +418,7 @@ void main() {
     );
 
     testWidgets(
-      'active favorites AppIcon (index 1) carries BrandColors.accentDeep ColorFilter',
+      'active favorites AppIcon (index 1) carries the cream of the capsule ColorFilter',
       (tester) async {
         await tester.pumpWidget(bar(activeIndex: 1));
 
@@ -436,10 +436,10 @@ void main() {
 
         expect(
           filledPic.colorFilter,
-          equals(const ColorFilter.mode(Color(0xFF6A4A28), BlendMode.srcIn)),
+          equals(const ColorFilter.mode(Color(0xFFF5EDE0), BlendMode.srcIn)),
           reason:
-              'Active favorites AppIcon must be tinted BrandColors.accentDeep '
-              '(0xFF6A4A28).',
+              'Active favorites AppIcon must be tinted cream '
+              '(0xFFF5EDE0).',
         );
       },
     );
@@ -472,7 +472,7 @@ void main() {
     );
 
     testWidgets(
-      'active bookings AppIcon (index 3) carries BrandColors.accentDeep ColorFilter',
+      'active bookings AppIcon (index 3) carries the cream of the capsule ColorFilter',
       (tester) async {
         await tester.pumpWidget(bar(activeIndex: 3));
 
@@ -490,10 +490,10 @@ void main() {
 
         expect(
           filledPic.colorFilter,
-          equals(const ColorFilter.mode(Color(0xFF6A4A28), BlendMode.srcIn)),
+          equals(const ColorFilter.mode(Color(0xFFF5EDE0), BlendMode.srcIn)),
           reason:
-              'Active bookings AppIcon must be tinted BrandColors.accentDeep '
-              '(0xFF6A4A28).',
+              'Active bookings AppIcon must be tinted cream '
+              '(0xFFF5EDE0).',
         );
       },
     );
@@ -526,7 +526,7 @@ void main() {
     );
 
     testWidgets(
-      'active passport AppIcon (index 4) carries BrandColors.accentDeep ColorFilter',
+      'active passport AppIcon (index 4) carries the cream of the capsule ColorFilter',
       (tester) async {
         await tester.pumpWidget(bar(activeIndex: 4));
 
@@ -544,10 +544,10 @@ void main() {
 
         expect(
           filledPic.colorFilter,
-          equals(const ColorFilter.mode(Color(0xFF6A4A28), BlendMode.srcIn)),
+          equals(const ColorFilter.mode(Color(0xFFF5EDE0), BlendMode.srcIn)),
           reason:
-              'Active passport AppIcon must be tinted BrandColors.accentDeep '
-              '(0xFF6A4A28).',
+              'Active passport AppIcon must be tinted cream '
+              '(0xFFF5EDE0).',
         );
       },
     );

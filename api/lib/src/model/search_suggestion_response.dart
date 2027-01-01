@@ -88,7 +88,7 @@ class _$SearchSuggestionResponseSerializer
       yield r'serviceTypeSlug';
       yield serializers.serialize(
         object.serviceTypeSlug,
-        specifiedType: const FullType(String),
+        specifiedType: const FullType.nullable(String),
       );
     }
   }
@@ -140,8 +140,9 @@ class _$SearchSuggestionResponseSerializer
         case r'serviceTypeSlug':
           final valueDes = serializers.deserialize(
             value,
-            specifiedType: const FullType(String),
-          ) as String;
+            specifiedType: const FullType.nullable(String),
+          ) as String?;
+          if (valueDes == null) continue;
           result.serviceTypeSlug = valueDes;
           break;
         default:

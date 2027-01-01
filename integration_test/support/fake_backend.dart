@@ -4721,22 +4721,195 @@ final class FakeBackend {
   /// instead of the two-row default. Set by [seedManySearchMasters].
   List<Map<String, dynamic>>? _searchMastersBulk;
 
-  /// Seeds [count] master search results (see [_searchMastersBulk]).
-  void seedManySearchMasters(int count) {
+  /// Seeds [count] master search results (see [_searchMastersBulk]), each with
+  /// [photos] work photos on its card (phase 760; 0 = the rows as before).
+  void seedManySearchMasters(int count, {int photos = 0}) {
     _searchMastersBulk = <Map<String, dynamic>>[
       for (int i = 0; i < count; i++)
-        <String, dynamic>{
-          'masterId': 'master-bulk-$i',
-          'firstName': 'Майстер',
-          'lastName': 'Номер$i',
-          'cityLabel': 'Київ',
-          'districtLabel': 'Печерський',
-          'avgRating': 4.5,
-          'reviewCount': 3,
-          'avatarUrl': null,
-          'minEffectivePrice': 300 + i,
-        },
+        _withSearchPhotos(
+          <String, dynamic>{
+            'masterId': 'master-bulk-$i',
+            'firstName': 'Майстер',
+            'lastName': 'Номер$i',
+            'cityLabel': 'Київ',
+            'districtLabel': 'Печерський',
+            'avgRating': 4.5,
+            'reviewCount': 3,
+            'avatarUrl': null,
+            'minEffectivePrice': 300 + i,
+          },
+          'master-bulk-$i',
+          total: photos,
+        ),
     ];
+  }
+
+  /// Phase 760 — providers with 0, 2, 10 and 14 work photos on the search
+  /// answer (see [seedSearchPhotoProviders]). `false` = the default rows.
+  bool _searchPhotoProviders = false;
+
+  /// Phase 760 — the shared search-photo fixture. ADDITIVE and opt-in: after
+  /// this call ONE page of each search endpoint serves
+  ///   • `master-aaa`          14 photos (the card carries the first 10);
+  ///   • `master-bbb`          10 photos;
+  ///   • `salon-photos-two`     2 photos;
+  ///   • `salon-xyz`            0 photos (other flows tap its card centre).
+  /// `GET /masters/master-aaa/portfolio` serves all 14 rows. Photos live on
+  /// `media.test` (allow-list it to render them), under the OWNER's own path.
+  /// Do not combine with `wirePortfolio` (both register that portfolio path).
+  void seedSearchPhotoProviders() {
+    _searchPhotoProviders = true;
+    _adapter.onRoute(
+      '/api/v1/masters/master-aaa/portfolio',
+      (server) => server.replyCallback(200, (RequestOptions options) {
+        portfolioReadUris.add(options.uri);
+        return _portfolioPage(<Map<String, dynamic>>[
+          for (int i = 1; i <= 14; i++)
+            <String, dynamic>{
+              'id': searchPhotoId('master-aaa', i),
+              'entityType': 'MASTER',
+              'entityId': 'master-aaa',
+              'mediaType': 'PORTFOLIO',
+              'url': searchPhotoUrl('master-aaa', i),
+              'createdAt': '2026-05-01T10:00:00Z',
+            },
+        ]);
+      }),
+      request: const Request(method: RequestMethods.get),
+    );
+  }
+
+  /// Phase 760 — id and URL of photo [i] (1-based) of [ownerId] in the
+  /// [seedSearchPhotoProviders] fixture.
+  static String searchPhotoId(String ownerId, int i) => '$ownerId-ph$i';
+  static String searchPhotoUrl(String ownerId, int i) =>
+      'https://media.test/portfolio/$ownerId/$i.jpg';
+
+  static Map<String, dynamic> _withSearchPhotos(
+    Map<String, dynamic> row,
+    String ownerId, {
+    required int total,
+  }) => <String, dynamic>{
+    ...row,
+    'photos': <Map<String, dynamic>>[
+      for (int i = 1; i <= (total < 10 ? total : 10); i++)
+        <String, dynamic>{
+          'id': searchPhotoId(ownerId, i),
+          'url': searchPhotoUrl(ownerId, i),
+        },
+    ],
+    'photoCount': total,
+  };
+
+  /// Phase 761 — opt-in catalogue the two search endpoints filter, sort and
+  /// page as the server does (see [seedSearchCatalog]). Null = the rows above.
+  List<Map<String, dynamic>>? _catalogMasters;
+  List<Map<String, dynamic>>? _catalogSalons;
+
+  /// After this call `/search/masters` and `/search/salons` answer from [masters]
+  /// and [salons]: wire rows plus the optional private keys `_cityId`,
+  /// `_category` and `_text` (what `q` matches), stripped from the answer.
+  /// Applied: `q`, `location.cityId`, `category`, `minPrice` / `maxPrice`,
+  /// `minRating`, `sort` (B756 D6 / D7: no price or no review last, ties by id),
+  /// `page` / `size`, and (phase 762) `dateFrom` / `dateTo`: a row with the
+  /// private key `_freeDays` (a `List<String>` of `yyyy-MM-dd`) is found only
+  /// when one of those days is inside the asked period; a row without it is
+  /// always free.
+  void seedSearchCatalog({
+    required List<Map<String, dynamic>> masters,
+    required List<Map<String, dynamic>> salons,
+  }) {
+    _catalogMasters = masters;
+    _catalogSalons = salons;
+  }
+
+  static Map<String, dynamic> _catalogPage(
+    List<Map<String, dynamic>> all,
+    Map<String, dynamic> query,
+  ) {
+    final bool salon = all.isNotEmpty && all.first.containsKey('salonId');
+    String? text(String key) => query[key]?.toString();
+    num? number(String key) => num.tryParse(text(key) ?? '');
+    num? price(Map<String, dynamic> r) =>
+        r[salon ? 'priceMin' : 'minEffectivePrice'] as num?;
+    int reviews(Map<String, dynamic> r) =>
+        r['avgRating'] == null ? 0 : (r['reviewCount'] as int? ?? 0);
+    num? rating(Map<String, dynamic> r) =>
+        reviews(r) == 0 ? null : r['avgRating'] as num;
+
+    final String? q = text('q')?.toLowerCase();
+    final String? cityId = text('location.cityId');
+    final String? category = text('category');
+    final num? min = number('minPrice');
+    final num? max = number('maxPrice');
+    final num? minRating = number('minRating');
+    final String? from = text('dateFrom');
+    final String? to = text('dateTo');
+    bool free(Map<String, dynamic> r) {
+      final List<String>? days = r['_freeDays'] as List<String>?;
+      if (from == null || to == null || days == null) return true;
+      // `yyyy-MM-dd` sorts as the calendar does.
+      return days.any(
+        (String d) => d.compareTo(from) >= 0 && d.compareTo(to) <= 0,
+      );
+    }
+
+    final List<Map<String, dynamic>> rows = <Map<String, dynamic>>[
+      for (final Map<String, dynamic> r in all)
+        if ((q == null || '${r['_text']}'.toLowerCase().contains(q)) &&
+            (cityId == null || r['_cityId'] == cityId) &&
+            (category == null || r['_category'] == category) &&
+            (min == null || (price(r) ?? -1) >= min) &&
+            (max == null || (price(r) != null && price(r)! <= max)) &&
+            (minRating == null || (rating(r) ?? -1) >= minRating) &&
+            free(r))
+          r,
+    ];
+
+    int last(num? a, num? b, {required bool descending}) {
+      if (a == null || b == null) {
+        return a == b ? 0 : (a == null ? 1 : -1);
+      }
+      return descending ? b.compareTo(a) : a.compareTo(b);
+    }
+
+    int byId(Map<String, dynamic> a, Map<String, dynamic> b) {
+      final String key = salon ? 'salonId' : 'masterId';
+      return '${a[key]}'.compareTo('${b[key]}');
+    }
+
+    int byRating(Map<String, dynamic> a, Map<String, dynamic> b) =>
+        last(rating(a), rating(b), descending: true);
+    int byReviews(Map<String, dynamic> a, Map<String, dynamic> b) => last(
+      reviews(a) == 0 ? null : reviews(a),
+      reviews(b) == 0 ? null : reviews(b),
+      descending: true,
+    );
+
+    rows.sort((Map<String, dynamic> a, Map<String, dynamic> b) {
+      final List<int> keys = switch (text('sort')) {
+        'PRICE_ASC' => <int>[last(price(a), price(b), descending: false)],
+        'PRICE_DESC' => <int>[last(price(a), price(b), descending: true)],
+        'REVIEWS_DESC' => <int>[byReviews(a, b), byRating(a, b)],
+        _ => <int>[byRating(a, b), byReviews(a, b)],
+      };
+      return keys.firstWhere((int c) => c != 0, orElse: () => byId(a, b));
+    });
+
+    final int size = number('size')?.toInt() ?? 20;
+    final int page = _pageFromRequest(query);
+    return _searchEnvelope(
+      <Map<String, dynamic>>[
+        for (final Map<String, dynamic> r in rows.skip(page * size).take(size))
+          <String, dynamic>{
+            for (final MapEntry<String, dynamic> e in r.entries)
+              if (!e.key.startsWith('_')) e.key: e.value,
+          },
+      ],
+      page: page,
+      totalPages: (rows.length / size).ceil(),
+      totalElements: rows.length,
+    );
   }
 
   Map<String, dynamic>? lastCreatedService;
@@ -4963,6 +5136,60 @@ final class FakeBackend {
   /// leave these null and an all-regions result would slip through.
   String? lastSearchMastersCityId;
   String? lastSearchMastersDistrictId;
+
+  /// Phase 762 — `dateFrom` / `dateTo` of the last request of each endpoint
+  /// (`yyyy-MM-dd`), null when no day was chosen.
+  String? lastSearchMastersDateFrom;
+  String? lastSearchMastersDateTo;
+  String? lastSearchSalonsDateFrom;
+  String? lastSearchSalonsDateTo;
+
+  /// Phase 762 — makes BOTH search endpoints answer [statusCode]: a 400 naming
+  /// [field] in its `errors`, a 429, or a 503 with [retryAfterSeconds]. The
+  /// requests are still counted and their dates recorded. `null` restores the
+  /// normal answers. Re-registers the routes (a `replyCallback` status is fixed
+  /// when wired).
+  void forceSearchFailure(
+    int? statusCode, {
+    String? field,
+    int? retryAfterSeconds,
+  }) {
+    if (statusCode == null) {
+      _wireSearch();
+      return;
+    }
+    for (final bool salon in <bool>[false, true]) {
+      _adapter.onRoute(
+        salon ? '/api/v1/search/salons' : '/api/v1/search/masters',
+        (server) => server.replyCallback(
+          statusCode,
+          (req) {
+            final Map<String, dynamic> q = _decodeRequest(req.queryParameters);
+            if (salon) {
+              searchSalonsCalls++;
+              lastSearchSalonsDateFrom = q['dateFrom'] as String?;
+              lastSearchSalonsDateTo = q['dateTo'] as String?;
+            } else {
+              searchMastersCalls++;
+              lastSearchMastersDateFrom = q['dateFrom'] as String?;
+              lastSearchMastersDateTo = q['dateTo'] as String?;
+            }
+            return <String, dynamic>{
+              'success': false,
+              'message': 'forced search failure',
+              if (field != null) 'errors': <String, dynamic>{field: 'forced'},
+            };
+          },
+          headers: <String, List<String>>{
+            Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+            if (retryAfterSeconds != null)
+              'retry-after': <String>['$retryAfterSeconds'],
+          },
+        ),
+        request: const Request(method: RequestMethods.get),
+      );
+    }
+  }
 
   /// The last `serviceTypeSlugs` multi-valued param the repository sent on a
   /// `/search/masters` request (Phase 13.11 per-service filter). Null when no
@@ -5620,6 +5847,14 @@ final class FakeBackend {
   /// pre-existing flow sees both seeded reviews exactly as before.
   final Set<String> publicMasterRemovedReviewIds = <String>{};
 
+  /// MAS-69 — nested `salon` of `master-aaa`'s public detail. `null` (default)
+  /// omits the key, so every pre-existing flow's body is byte-identical.
+  Map<String, dynamic>? publicMasterSalon;
+
+  /// MAS-69 — when non-null, the `masterType` wire value of that body (wins
+  /// over [publicMasterTypeSalon]); for `SALON_OWNER` (owner-as-master).
+  String? publicMasterTypeOverride;
+
   Map<String, dynamic> _publicMasterDetailEnvelope() => _ok(<String, dynamic>{
     'masterId': 'master-aaa',
     'firstName': 'Софія',
@@ -5642,7 +5877,10 @@ final class FakeBackend {
     'reviewCount': publicMasterReviewLanded
         ? kPublicMasterReviewCountAfterReview
         : kPublicMasterReviewCountBeforeReview,
-    'masterType': publicMasterTypeSalon ? 'SALON_MASTER' : 'INDEPENDENT_MASTER',
+    'masterType':
+        publicMasterTypeOverride ??
+        (publicMasterTypeSalon ? 'SALON_MASTER' : 'INDEPENDENT_MASTER'),
+    'salon': ?publicMasterSalon,
     'isFavorite': publicMasterIsFavorite,
     'avatarUrl': ?publicMasterAvatarUrl,
   });
@@ -5841,7 +6079,9 @@ final class FakeBackend {
           '${day.day.toString().padLeft(2, '0')}',
       'slots': <Map<String, dynamic>>[
         for (final (int hourUtc, int minute) in availableSlotUtcStarts)
-          slot(at(hourUtc, minute), at(hourUtc, minute + 30)),
+          if (slotLeadTime == null ||
+              !at(hourUtc, minute).isBefore(serverNow.add(slotLeadTime!)))
+            slot(at(hourUtc, minute), at(hourUtc, minute + 30)),
       ],
     });
   }
@@ -5869,6 +6109,10 @@ final class FakeBackend {
   /// (`…T13:00:00+03:00`) and the generated client normalises to UTC, so a UTC
   /// instant here is the same value the app would hold in production.
   List<(int, int)> availableSlotUtcStarts = const <(int, int)>[(7, 0), (11, 0)];
+
+  /// Phase 780 — the server's booking lead time: a start closer than this to
+  /// [serverNow] is not listed. `null` (default) lists every start.
+  Duration? slotLeadTime;
 
   /// Phase 487 — the `date` query value (`YYYY-MM-DD`) of every
   /// `GET /masters/{masterRowId}/slots` (the walk-in chain's own availability
@@ -10111,6 +10355,167 @@ final class FakeBackend {
     });
   }
 
+  void _wireSearch() {
+    // ── Discovery search (Phase 13.4) ─────────────────────────────────────────
+    //
+    // GET /api/v1/search/masters?page=&size=&sort=&location.cityId=&… — paged.
+    // The repository sends FLAT @ModelAttribute-bindable query params (the city
+    // arrives as `location.cityId`, NOT a bracket-nested `request[location]…`).
+    // Page 0 returns one master + signals a second page
+    // (totalPages=2); page 1 returns the second master (last page). This drives
+    // both the first-page render AND the loadMore append in the E2E.
+    _adapter.onRoute(
+      '/api/v1/search/masters',
+      (server) => server.replyCallback(200, (req) {
+        searchMastersCalls++;
+        final int page = _pageFromRequest(req.queryParameters);
+        lastSearchMastersPage = page;
+        final Map<String, dynamic> reqJson = _decodeRequest(
+          req.queryParameters,
+        );
+        lastSearchMastersQuery = reqJson['q'] as String?;
+        lastSearchMastersSort = reqJson['sort'] as String?;
+        lastSearchMastersCityId = reqJson['location.cityId'] as String?;
+        lastSearchMastersDistrictId = reqJson['location.districtId'] as String?;
+        lastSearchMastersDateFrom = reqJson['dateFrom'] as String?;
+        lastSearchMastersDateTo = reqJson['dateTo'] as String?;
+        lastSearchMastersServiceTypeSlugs = _slugsFrom(reqJson);
+        // Snapshot the WHOLE flat map so a test can prove several facets
+        // (q + location.cityId + category + minPrice/maxPrice) arrived on
+        // this SAME request — see [lastSearchMastersQueryMap].
+        lastSearchMastersQueryMap = Map<String, dynamic>.from(reqJson);
+        if (_catalogMasters != null) {
+          return _catalogPage(_catalogMasters!, reqJson);
+        }
+        final List<Map<String, dynamic>>? bulk = _searchMastersBulk;
+        if (bulk != null) {
+          const int pageSize = 20;
+          final int from = (page < 0 ? 0 : page) * pageSize;
+          final int to = (from + pageSize) > bulk.length
+              ? bulk.length
+              : from + pageSize;
+          return _searchEnvelope(
+            from >= bulk.length
+                ? const <Map<String, dynamic>>[]
+                : bulk.sublist(from, to),
+            page: page < 0 ? 0 : page,
+            totalPages: (bulk.length / pageSize).ceil(),
+            totalElements: bulk.length,
+          );
+        }
+        if (_searchPhotoProviders) {
+          return _searchEnvelope(
+            <Map<String, dynamic>>[
+              _withSearchPhotos(
+                _searchMastersPage0.single,
+                'master-aaa',
+                total: 14,
+              ),
+              _withSearchPhotos(
+                _searchMastersPage1.single,
+                'master-bbb',
+                total: 10,
+              ),
+            ],
+            page: 0,
+            totalPages: 1,
+            totalElements: 2,
+          );
+        }
+        if (page <= 0) {
+          return _searchEnvelope(
+            _withMatchedNames(
+              _searchMastersPage0,
+              lastSearchMastersServiceTypeSlugs,
+            ),
+            page: 0,
+            totalPages: 2,
+            totalElements: 2,
+          );
+        }
+        return _searchEnvelope(
+          _withMatchedNames(
+            _searchMastersPage1,
+            lastSearchMastersServiceTypeSlugs,
+          ),
+          page: page,
+          totalPages: 2,
+          totalElements: 2,
+        );
+      }),
+      request: const Request(method: RequestMethods.get),
+    );
+
+    // GET /api/v1/search/salons?page=&size=&sort=&location.cityId=&… — 1 page.
+    _adapter.onRoute(
+      '/api/v1/search/salons',
+      (server) => server.replyCallback(200, (req) {
+        searchSalonsCalls++;
+        final int page = _pageFromRequest(req.queryParameters);
+        lastSearchSalonsPage = page;
+        final Map<String, dynamic> reqJson = _decodeRequest(
+          req.queryParameters,
+        );
+        lastSearchSalonsQuery = reqJson['q'] as String?;
+        lastSearchSalonsSort = reqJson['sort'] as String?;
+        lastSearchSalonsCityId = reqJson['location.cityId'] as String?;
+        lastSearchSalonsDistrictId = reqJson['location.districtId'] as String?;
+        lastSearchSalonsDateFrom = reqJson['dateFrom'] as String?;
+        lastSearchSalonsDateTo = reqJson['dateTo'] as String?;
+        lastSearchSalonsServiceTypeSlugs = _slugsFrom(reqJson);
+        // Snapshot the WHOLE flat map — see [lastSearchSalonsQueryMap].
+        lastSearchSalonsQueryMap = Map<String, dynamic>.from(reqJson);
+        if (_catalogSalons != null) {
+          return _catalogPage(_catalogSalons!, reqJson);
+        }
+        // Salons have a single page: page 0 carries the row, any later page is
+        // empty (the notifier only re-requests salons while salonHasMore).
+        if (_searchPhotoProviders && page <= 0) {
+          return _searchEnvelope(
+            <Map<String, dynamic>>[
+              _withSearchPhotos(
+                <String, dynamic>{
+                  'salonId': 'salon-photos-two',
+                  'name': 'Салон «Лілея»',
+                  'cityLabel': 'Київ',
+                  'avatarUrl': null,
+                },
+                'salon-photos-two',
+                total: 2,
+              ),
+              _withSearchPhotos(
+                _searchSalonsPage0.single,
+                'salon-xyz',
+                total: 0,
+              ),
+            ],
+            page: 0,
+            totalPages: 1,
+            totalElements: 2,
+          );
+        }
+        if (page <= 0) {
+          return _searchEnvelope(
+            _withMatchedNames(
+              _searchSalonsPage0,
+              lastSearchSalonsServiceTypeSlugs,
+            ),
+            page: 0,
+            totalPages: 1,
+            totalElements: 1,
+          );
+        }
+        return _searchEnvelope(
+          const <Map<String, dynamic>>[],
+          page: page,
+          totalPages: 1,
+          totalElements: 1,
+        );
+      }),
+      request: const Request(method: RequestMethods.get),
+    );
+  }
+
   void _wire() {
     // POST /api/v1/auth/login — accept any email/password; use currentRole
     _adapter.onRoute(
@@ -12703,111 +13108,7 @@ final class FakeBackend {
       request: const Request(method: RequestMethods.get),
     );
 
-    // ── Discovery search (Phase 13.4) ─────────────────────────────────────────
-    //
-    // GET /api/v1/search/masters?page=&size=&sort=&location.cityId=&… — paged.
-    // The repository sends FLAT @ModelAttribute-bindable query params (the city
-    // arrives as `location.cityId`, NOT a bracket-nested `request[location]…`).
-    // Page 0 returns one master + signals a second page
-    // (totalPages=2); page 1 returns the second master (last page). This drives
-    // both the first-page render AND the loadMore append in the E2E.
-    _adapter.onRoute(
-      '/api/v1/search/masters',
-      (server) => server.replyCallback(200, (req) {
-        searchMastersCalls++;
-        final int page = _pageFromRequest(req.queryParameters);
-        lastSearchMastersPage = page;
-        final Map<String, dynamic> reqJson = _decodeRequest(
-          req.queryParameters,
-        );
-        lastSearchMastersQuery = reqJson['q'] as String?;
-        lastSearchMastersSort = reqJson['sort'] as String?;
-        lastSearchMastersCityId = reqJson['location.cityId'] as String?;
-        lastSearchMastersDistrictId = reqJson['location.districtId'] as String?;
-        lastSearchMastersServiceTypeSlugs = _slugsFrom(reqJson);
-        // Snapshot the WHOLE flat map so a test can prove several facets
-        // (q + location.cityId + category + minPrice/maxPrice) arrived on
-        // this SAME request — see [lastSearchMastersQueryMap].
-        lastSearchMastersQueryMap = Map<String, dynamic>.from(reqJson);
-        final List<Map<String, dynamic>>? bulk = _searchMastersBulk;
-        if (bulk != null) {
-          const int pageSize = 20;
-          final int from = (page < 0 ? 0 : page) * pageSize;
-          final int to = (from + pageSize) > bulk.length
-              ? bulk.length
-              : from + pageSize;
-          return _searchEnvelope(
-            from >= bulk.length
-                ? const <Map<String, dynamic>>[]
-                : bulk.sublist(from, to),
-            page: page < 0 ? 0 : page,
-            totalPages: (bulk.length / pageSize).ceil(),
-            totalElements: bulk.length,
-          );
-        }
-        if (page <= 0) {
-          return _searchEnvelope(
-            _withMatchedNames(
-              _searchMastersPage0,
-              lastSearchMastersServiceTypeSlugs,
-            ),
-            page: 0,
-            totalPages: 2,
-            totalElements: 2,
-          );
-        }
-        return _searchEnvelope(
-          _withMatchedNames(
-            _searchMastersPage1,
-            lastSearchMastersServiceTypeSlugs,
-          ),
-          page: page,
-          totalPages: 2,
-          totalElements: 2,
-        );
-      }),
-      request: const Request(method: RequestMethods.get),
-    );
-
-    // GET /api/v1/search/salons?page=&size=&sort=&location.cityId=&… — 1 page.
-    _adapter.onRoute(
-      '/api/v1/search/salons',
-      (server) => server.replyCallback(200, (req) {
-        searchSalonsCalls++;
-        final int page = _pageFromRequest(req.queryParameters);
-        lastSearchSalonsPage = page;
-        final Map<String, dynamic> reqJson = _decodeRequest(
-          req.queryParameters,
-        );
-        lastSearchSalonsQuery = reqJson['q'] as String?;
-        lastSearchSalonsSort = reqJson['sort'] as String?;
-        lastSearchSalonsCityId = reqJson['location.cityId'] as String?;
-        lastSearchSalonsDistrictId = reqJson['location.districtId'] as String?;
-        lastSearchSalonsServiceTypeSlugs = _slugsFrom(reqJson);
-        // Snapshot the WHOLE flat map — see [lastSearchSalonsQueryMap].
-        lastSearchSalonsQueryMap = Map<String, dynamic>.from(reqJson);
-        // Salons have a single page: page 0 carries the row, any later page is
-        // empty (the notifier only re-requests salons while salonHasMore).
-        if (page <= 0) {
-          return _searchEnvelope(
-            _withMatchedNames(
-              _searchSalonsPage0,
-              lastSearchSalonsServiceTypeSlugs,
-            ),
-            page: 0,
-            totalPages: 1,
-            totalElements: 1,
-          );
-        }
-        return _searchEnvelope(
-          const <Map<String, dynamic>>[],
-          page: page,
-          totalPages: 1,
-          totalElements: 1,
-        );
-      }),
-      request: const Request(method: RequestMethods.get),
-    );
+    _wireSearch();
 
     // GET /api/v1/search/suggestions?q=&limit=[&location.cityId=][&location
     // .districtId=] — Phase 352. Locality-aware: «Нарощення нігтів» (SERVICE,
@@ -12841,7 +13142,7 @@ final class FakeBackend {
         lastSearchSuggestionsDistrictId =
             reqJson['location.districtId'] as String?;
 
-        if (q.contains('бров')) {
+        if (q == 'бр' || q.contains('бров')) {
           return _okList(<Map<String, dynamic>>[
             <String, dynamic>{
               'type': 'CATEGORY',

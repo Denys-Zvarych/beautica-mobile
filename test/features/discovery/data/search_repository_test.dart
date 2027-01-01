@@ -37,22 +37,66 @@
 //     `request` / `[` / `]` / `%5B` bracket-encoding. This assertion FAILS the
 //     instant anyone reverts to the object-query encoding.
 
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:beautica_api/beautica_api.dart';
 import 'package:beautica_mobile/core/errors/failures.dart';
+import 'package:beautica_mobile/core/network/refresh_dio_provider.dart';
+import 'package:beautica_mobile/core/network/refresh_interceptor.dart';
+import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
+import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
+import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/discovery/data/search_mapper.dart';
 import 'package:beautica_mobile/features/discovery/data/search_repository.dart';
 import 'package:beautica_mobile/features/discovery/domain/search_filters.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/result_card_text.dart'
     show kServiceNamesSeparator;
+import 'package:beautica_mobile/shared/time/time_zones.dart';
 import 'package:built_collection/built_collection.dart';
 import 'package:built_value/serializer.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:timezone/timezone.dart' as tz;
+
+import '../../../helpers/fakes/fake_auth_repository.dart';
+import '../../../helpers/fakes/fake_secure_storage.dart';
 
 // ── Mocks ──────────────────────────────────────────────────────────────────
 
 class _MockDio extends Mock implements Dio {}
+
+final Provider<Ref> _refProvider = Provider<Ref>((Ref ref) => ref);
+
+/// Answers the queued (status, body) pairs and records each query.
+class _ScriptedAdapter implements HttpClientAdapter {
+  _ScriptedAdapter(this._answers);
+
+  final List<(int, Object)> _answers;
+  final List<Map<String, dynamic>> queries = <Map<String, dynamic>>[];
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    queries.add(Map<String, dynamic>.of(options.queryParameters));
+    final (int status, Object body) = _answers.removeAt(0);
+    return ResponseBody.fromString(
+      jsonEncode(body),
+      status,
+      headers: <String, List<String>>{
+        Headers.contentTypeHeader: <String>[Headers.jsonContentType],
+      },
+    );
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -406,6 +450,26 @@ void main() {
 
   // ── searchSalons — response parsing ─────────────────────────────────────────
 
+  group('the page index is the requested one, not the echoed one', () {
+    test('masters', () async {
+      stubMasters(_masterResponse([], page: 0, totalPages: 3));
+
+      final page = await repository.searchMasters(filters: filters, page: 2);
+
+      expect(page.page, 2);
+      expect(page.hasMore, isFalse);
+    });
+
+    test('salons', () async {
+      stubSalons(_salonResponse([], page: 0, totalPages: 3));
+
+      final page = await repository.searchSalons(filters: filters, page: 2);
+
+      expect(page.page, 2);
+      expect(page.hasMore, isFalse);
+    });
+  });
+
   group('searchSalons response parsing', () {
     test('maps a populated page; avgRating is null (DTO omits it)', () async {
       stubSalons(_salonResponse([_buildSalonDto()]));
@@ -519,8 +583,8 @@ void main() {
       },
     );
 
-    test('searchSalons forwards q, sort, location, category AND the price band '
-        '(but NOT minRating — salon endpoint has no rating filter)', () async {
+    test('searchSalons forwards q, sort, location, category, the price band '
+        'AND minRating (phase 761 D15)', () async {
       stubSalons(_salonResponse([_buildSalonDto()]));
 
       await repository.searchSalons(filters: richFilters, page: 1);
@@ -535,8 +599,23 @@ void main() {
       expect(q['maxPrice'], '800.0');
       expect(q['page'], 1);
       expect(q['size'], kSearchPageSize);
-      // minRating is intentionally absent on the salon endpoint.
-      expect(q.containsKey('minRating'), isFalse);
+      expect(q['minRating'], '4.0');
+    });
+
+    test('the same filters give the same query for masters and salons '
+        '(phase 761 D15)', () async {
+      stubMasters(_masterResponse([]));
+      stubSalons(_salonResponse([]));
+      final SearchFilters filters = richFilters.copyWith(
+        serviceTypeSlugs: const <String>{'b', 'a'},
+      );
+
+      await repository.searchMasters(filters: filters, page: 1);
+      await repository.searchSalons(filters: filters, page: 1);
+
+      final masters = capturedQuery(_masterPath);
+      expect(masters['minRating'], '4.0');
+      expect(capturedQuery(_salonPath), masters);
     });
 
     test(
@@ -931,6 +1010,177 @@ void main() {
   // widget-tier test matches the token with `any(named: 'cancelToken')`, so
   // dropping `cancelToken: cancelToken` at either call site would keep the whole
   // suite green while restoring the request storm. These assert token IDENTITY.
+  group('dates and busy answers (phase 762)', () {
+    Future<List<Map<String, dynamic>>> sent(SearchFilters filters) async {
+      stubMasters(_masterResponse(<MasterSearchResult>[]));
+      stubSalons(_salonResponse(<SalonSearchResult>[]));
+      await repository.searchMasters(filters: filters, page: 0);
+      await repository.searchSalons(filters: filters, page: 0);
+      return <Map<String, dynamic>>[
+        capturedQuery(_masterPath),
+        capturedQuery(_salonPath),
+      ];
+    }
+
+    test('both endpoints carry both days, built from the date parts', () async {
+      // Just after midnight east of UTC and just before it west of UTC: through
+      // UTC either would move a day, on any machine (D16).
+      final List<Map<String, dynamic>> queries = await sent(
+        SearchFilters(
+          dateFrom: tz.TZDateTime(beauticaZone, 2027, 1, 5),
+          dateTo: tz.TZDateTime(
+            tz.getLocation('America/New_York'),
+            2027,
+            1,
+            9,
+            23,
+            59,
+          ),
+        ),
+      );
+      for (final Map<String, dynamic> q in queries) {
+        expect(q['dateFrom'], '2027-01-05');
+        expect(q['dateTo'], '2027-01-09');
+      }
+    });
+
+    test('without a date, or with half of one, neither key is sent', () async {
+      for (final SearchFilters f in <SearchFilters>[
+        const SearchFilters(),
+        SearchFilters(dateFrom: DateTime(2027, 1, 5)),
+      ]) {
+        for (final Map<String, dynamic> q in await sent(f)) {
+          expect(q.containsKey('dateFrom'), isFalse);
+          expect(q.containsKey('dateTo'), isFalse);
+        }
+      }
+    });
+
+    DioException bad(int status, {Object? body, String? retryAfter}) {
+      final RequestOptions options = RequestOptions(path: _masterPath);
+      return DioException(
+        requestOptions: options,
+        type: DioExceptionType.badResponse,
+        response: Response<Object>(
+          requestOptions: options,
+          statusCode: status,
+          data: body,
+          headers: Headers.fromMap(<String, List<String>>{
+            if (retryAfter != null) 'retry-after': <String>[retryAfter],
+          }),
+        ),
+      );
+    }
+
+    Future<Object> failureFor(DioException e, SearchFilters f) async {
+      stubMastersThrows(e);
+      try {
+        await repository.searchMasters(filters: f, page: 0);
+      } catch (error) {
+        return error;
+      }
+      fail('expected a failure');
+    }
+
+    final SearchFilters dated = SearchFilters(
+      dateFrom: DateTime(2027, 1, 5),
+      dateTo: DateTime(2027, 1, 5),
+    );
+
+    test('a 400 keeps the field names of its errors', () async {
+      final Object f = await failureFor(
+        bad(
+          400,
+          body: <String, dynamic>{
+            'errors': <String, dynamic>{'dateFrom': 'past'},
+          },
+        ),
+        dated,
+      );
+      expect((f as ValidationFailure).fieldErrors.keys, <String>['dateFrom']);
+    });
+
+    test('a 503 on a dated search is busy, with Retry-After', () async {
+      final Object f = await failureFor(bad(503, retryAfter: '2'), dated);
+      expect((f as SearchBusyFailure).retryAfterSeconds, 2);
+    });
+
+    test('an unusual Retry-After never throws', () async {
+      final Map<List<String>, int?> cases = <List<String>, int?>{
+        <String>['-5']: -5,
+        <String>['0']: 0,
+        <String>['86400']: 86400,
+        <String>['99999999999999999999']: null,
+        <String>['Wed, 21 Oct 2026 07:28:00 GMT']: null,
+        <String>[]: null,
+        <String>['2', '30']: 2,
+      };
+      for (final MapEntry<List<String>, int?> c in cases.entries) {
+        final DioException e = bad(503);
+        e.response!.headers.set('retry-after', c.key);
+        final Object f = await failureFor(e, dated);
+        expect(
+          (f as SearchBusyFailure).retryAfterSeconds,
+          c.value,
+          reason: '${c.key}',
+        );
+      }
+    });
+
+    test(
+      'an expired session: refreshed, repeated with the same days',
+      () async {
+        final _ScriptedAdapter api = _ScriptedAdapter(<(int, Object)>[
+          (401, <String, dynamic>{}),
+          (200, _serializeMasterEnvelope(<MasterSearchResult>[])),
+        ]);
+        final Dio main = Dio(BaseOptions(baseUrl: 'https://api.beautica.test'))
+          ..httpClientAdapter = api;
+        final Dio refresh =
+            Dio(BaseOptions(baseUrl: 'https://api.beautica.test'))
+              ..httpClientAdapter = _ScriptedAdapter(<(int, Object)>[
+                (
+                  200,
+                  <String, dynamic>{
+                    'data': <String, dynamic>{
+                      'accessToken': 'new-access',
+                      'refreshToken': 'new-refresh',
+                    },
+                  },
+                ),
+              ]);
+        final FakeSecureStorage storage = FakeSecureStorage();
+        await storage.writeRefreshToken('stored-refresh');
+        final ProviderContainer c = ProviderContainer(
+          overrides: [
+            secureStorageProvider.overrideWith((_) => storage),
+            authRepositoryProvider.overrideWith((_) => FakeAuthRepository()),
+            refreshDioProvider.overrideWith((_) => refresh),
+          ],
+        );
+        addTearDown(c.dispose);
+        await c.read(authProvider.future);
+        main.interceptors.add(RefreshInterceptor(c.read(_refProvider), main));
+
+        await HttpSearchRepository(
+          main,
+          standardSerializers,
+        ).searchMasters(filters: dated, page: 0);
+
+        expect(api.queries, hasLength(2));
+        for (final Map<String, dynamic> q in api.queries) {
+          expect(q['dateFrom'], '2027-01-05');
+          expect(q['dateTo'], '2027-01-05');
+        }
+      },
+    );
+
+    test('a 503 without a date stays a server failure', () async {
+      final Object f = await failureFor(bad(503), const SearchFilters());
+      expect(f, isA<ServerFailure>());
+    });
+  });
+
   group('cancelToken forwarding', () {
     void stubMastersToken(Response<Object> response) {
       when(

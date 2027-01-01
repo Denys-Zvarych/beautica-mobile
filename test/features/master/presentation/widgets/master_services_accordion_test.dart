@@ -12,6 +12,7 @@ import 'package:beautica_mobile/features/services/domain/service_category_option
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/formatters/duration_minutes.dart';
 import 'package:beautica_mobile/shared/formatters/service_price_display.dart';
+import 'package:beautica_mobile/core/widgets/size_reveal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -125,6 +126,17 @@ void main() {
     expect(_row('c'), findsNothing);
     expect(_row('d'), findsNothing);
     expect(find.byType(CatalogueServiceMetaLine), findsNWidgets(2));
+  });
+
+  testWidgets('each category opens through the shared SizeRevealBody', (
+    tester,
+  ) async {
+    await _pump(tester);
+    expect(find.byType(SizeRevealBody), findsWidgets);
+    expect(
+      find.ancestor(of: _row('a'), matching: find.byType(SizeRevealBody)),
+      findsOneWidget,
+    );
   });
 
   testWidgets('toggling one category leaves the others', (tester) async {

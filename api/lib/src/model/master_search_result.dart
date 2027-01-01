@@ -4,6 +4,7 @@
 
 // ignore_for_file: unused_element
 import 'package:built_collection/built_collection.dart';
+import 'package:beautica_api/src/model/search_card_photo.dart';
 import 'package:built_value/built_value.dart';
 import 'package:built_value/serializer.dart';
 
@@ -28,6 +29,8 @@ part 'master_search_result.g.dart';
 /// * [locationNote]
 /// * [matchedServiceNames]
 /// * [isFavorite] - Whether the signed-in CLIENT has favourited this master. Always false for anonymous and non-CLIENT callers. Decorated per request, after the cache read.
+/// * [photos]
+/// * [photoCount]
 @BuiltValue()
 abstract class MasterSearchResult
     implements Built<MasterSearchResult, MasterSearchResultBuilder> {
@@ -79,6 +82,12 @@ abstract class MasterSearchResult
   /// Whether the signed-in CLIENT has favourited this master. Always false for anonymous and non-CLIENT callers. Decorated per request, after the cache read.
   @BuiltValueField(wireName: r'isFavorite')
   bool? get isFavorite;
+
+  @BuiltValueField(wireName: r'photos')
+  BuiltList<SearchCardPhoto>? get photos;
+
+  @BuiltValueField(wireName: r'photoCount')
+  int? get photoCount;
 
   MasterSearchResult._();
 
@@ -218,6 +227,20 @@ class _$MasterSearchResultSerializer
         specifiedType: const FullType(bool),
       );
     }
+    if (object.photos != null) {
+      yield r'photos';
+      yield serializers.serialize(
+        object.photos,
+        specifiedType: const FullType(BuiltList, [FullType(SearchCardPhoto)]),
+      );
+    }
+    if (object.photoCount != null) {
+      yield r'photoCount';
+      yield serializers.serialize(
+        object.photoCount,
+        specifiedType: const FullType(int),
+      );
+    }
   }
 
   @override
@@ -354,6 +377,21 @@ class _$MasterSearchResultSerializer
             specifiedType: const FullType(bool),
           ) as bool;
           result.isFavorite = valueDes;
+          break;
+        case r'photos':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType:
+                const FullType(BuiltList, [FullType(SearchCardPhoto)]),
+          ) as BuiltList<SearchCardPhoto>;
+          result.photos.replace(valueDes);
+          break;
+        case r'photoCount':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(int),
+          ) as int;
+          result.photoCount = valueDes;
           break;
         default:
           unhandled.add(key);

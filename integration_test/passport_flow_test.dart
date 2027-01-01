@@ -65,6 +65,7 @@ import 'package:beautica_mobile/features/shell/presentation/widgets/client_botto
 import 'package:beautica_mobile/features/wishlist/presentation/widgets/wishlist_compact_card.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -694,7 +695,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(MyRatingStatCard),
-          matching: find.text(_kSessionARating.toStringAsFixed(1)),
+          matching: find.text(ratingText(_kSessionARating, 'uk')),
         ),
         findsOneWidget,
         reason: 'the home hub pill shows session A\'s own rating',
@@ -775,14 +776,14 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(MyRatingStatCard),
-          matching: find.text(_kSessionBRating.toStringAsFixed(1)),
+          matching: find.text(ratingText(_kSessionBRating, 'uk')),
         ),
         findsOneWidget,
       );
       expect(
         find.descendant(
           of: find.byType(MyRatingStatCard),
-          matching: find.text(_kSessionARating.toStringAsFixed(1)),
+          matching: find.text(ratingText(_kSessionARating, 'uk')),
         ),
         findsNothing,
         reason:

@@ -49,11 +49,25 @@ class _HarnessState extends State<_Harness> {
   }
 }
 
-Future<void> _pump(WidgetTester tester, {required bool callHelper}) async {
+Future<void> _pump(
+  WidgetTester tester, {
+  required bool callHelper,
+  bool disableAnimations = false,
+}) async {
   tester.view.physicalSize = const Size(800, 600);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(MaterialApp(home: _Harness(callHelper: callHelper)));
+  await tester.pumpWidget(
+    MaterialApp(
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(disableAnimations: disableAnimations),
+        child: child!,
+      ),
+      home: _Harness(callHelper: callHelper),
+    ),
+  );
 }
 
 void main() {
@@ -79,6 +93,120 @@ void main() {
     expect(top, inInclusiveRange(0, 600 * 0.5), reason: 'near the top');
     expect(scrollable.position.pixels, greaterThan(0));
     expect(find.text('bad'), findsOneWidget);
+  });
+
+  testWidgets('jumps to the invalid field when animations are off', (
+    tester,
+  ) async {
+    await _pump(tester, callHelper: true, disableAnimations: true);
+    await tester.dragUntilVisible(
+      find.byKey(_kSave),
+      find.byType(SingleChildScrollView),
+      const Offset(0, -200),
+    );
+    await tester.tap(find.byKey(_kSave));
+    await tester.pump();
+    await tester.pump();
+
+    expect(
+      tester.getTopLeft(find.byKey(_kLast)).dy,
+      inInclusiveRange(0, 600 * 0.5),
+    );
+  });
+
+  testWidgets('scrollIntoViewAfterFrame jumps when animations are off', (
+    tester,
+  ) async {
+    final GlobalKey key = GlobalKey();
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+          child: child!,
+        ),
+        home: SingleChildScrollView(
+          child: Column(
+            children: <Widget>[
+              const SizedBox(height: 900),
+              SizedBox(key: key, height: 100),
+            ],
+          ),
+        ),
+      ),
+    );
+    scrollIntoViewAfterFrame(key);
+    tester.binding.scheduleFrame();
+    await tester.pump();
+    await tester.pump();
+
+    expect(tester.getRect(find.byKey(key)).bottom, lessThanOrEqualTo(600));
+  });
+
+  Future<ScrollController> page(
+    WidgetTester tester,
+    GlobalKey key, {
+    required double above,
+  }) async {
+    final ScrollController controller = ScrollController();
+    addTearDown(controller.dispose);
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SingleChildScrollView(
+          controller: controller,
+          child: Column(
+            children: <Widget>[
+              SizedBox(height: above),
+              SizedBox(key: key, height: 100),
+              const SizedBox(height: 600),
+            ],
+          ),
+        ),
+      ),
+    );
+    return controller;
+  }
+
+  Future<void> run(
+    WidgetTester tester,
+    GlobalKey key, {
+    double margin = 0,
+  }) async {
+    scrollIntoViewAfterFrame(key, margin: margin);
+    tester.binding.scheduleFrame();
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('keeps the margin below the box', (tester) async {
+    final GlobalKey key = GlobalKey();
+    await page(tester, key, above: 900);
+    await run(tester, key, margin: 12);
+
+    expect(tester.getRect(find.byKey(key)).bottom, 600 - 12);
+  });
+
+  testWidgets('moves nothing when the box is already visible', (tester) async {
+    final GlobalKey key = GlobalKey();
+    final ScrollController controller = await page(tester, key, above: 300);
+    controller.jumpTo(50);
+    await tester.pump();
+    await run(tester, key, margin: 12);
+
+    expect(controller.offset, 50);
+  });
+
+  testWidgets('does nothing for an unmounted key', (tester) async {
+    final GlobalKey key = GlobalKey();
+    await page(tester, key, above: 900);
+    await tester.pumpWidget(const SizedBox());
+    await run(tester, key, margin: 12);
+
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('does nothing for a null context', (tester) async {

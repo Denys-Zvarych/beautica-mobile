@@ -65,7 +65,8 @@ class _$RegistrationOtpSendRequestSerializer
       yield r'smsFormat';
       yield serializers.serialize(
         object.smsFormat,
-        specifiedType: const FullType(RegistrationOtpSendRequestSmsFormatEnum),
+        specifiedType:
+            const FullType.nullable(RegistrationOtpSendRequestSmsFormatEnum),
       );
     }
   }
@@ -103,9 +104,10 @@ class _$RegistrationOtpSendRequestSerializer
         case r'smsFormat':
           final valueDes = serializers.deserialize(
             value,
-            specifiedType:
-                const FullType(RegistrationOtpSendRequestSmsFormatEnum),
-          ) as RegistrationOtpSendRequestSmsFormatEnum;
+            specifiedType: const FullType.nullable(
+                RegistrationOtpSendRequestSmsFormatEnum),
+          ) as RegistrationOtpSendRequestSmsFormatEnum?;
+          if (valueDes == null) continue;
           result.smsFormat = valueDes;
           break;
         default:

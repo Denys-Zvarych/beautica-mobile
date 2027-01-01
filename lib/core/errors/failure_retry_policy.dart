@@ -371,5 +371,8 @@ bool isTransientFailure(Failure failure) => switch (failure) {
   // (`HttpBookingRepository._deserialize`), plus every DioException the error
   // mapper did not match — notably `DioExceptionType.cancel`, where a retry
   // would resurrect a request the caller explicitly abandoned.
+  // Phase 762 — the results notifier does the one repeat itself.
+  SearchBusyFailure() => false,
+
   UnknownFailure() => false,
 };

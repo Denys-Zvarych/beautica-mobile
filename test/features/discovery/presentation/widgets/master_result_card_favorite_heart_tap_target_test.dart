@@ -37,7 +37,7 @@
 //   2. `group('the box lands exactly where the geometry derives')` — both
 //      insets from the card's own rect (`card.right - box.right` and
 //      `box.top - card.top`) equal the INDEPENDENTLY RESTATED derivation
-//      `containerPad + iconSize / 2 - hitExtent / 2` = 4.0dp. This is the pin
+//      `containerPad + iconSize / 2 - hitExtent / 2` = 0.0dp. This is the pin
 //      that catches the 2dp slot-centre-vs-icon-centre drift that already bit
 //      this change once (see `favorite_heart_overlay.dart`'s `build()`), and
 //      the vertical half catches the `centerRight` draft described above.
@@ -50,7 +50,7 @@
 //      placeholder and not one dp more.
 //   5. `group('the overlay is direction-aware (RTL)')` — under
 //      `TextDirection.rtl` the box flips to the card's LEADING (visually
-//      left) edge at the same 4.0dp inset and the same 48×48, proving the
+//      left) edge at the same 0.0dp inset and the same 48×48, proving the
 //      `AlignmentDirectional`/`EdgeInsetsDirectional` pair actually does
 //      something. Previously unpinned by any test.
 //
@@ -159,7 +159,7 @@ const double _kPaintedIcon = 24;
 
 /// The card's own `NeumorphicCard(padding: EdgeInsets.all(...))`, equal on all
 /// four sides — the shape `FavoriteHeartOverlay` requires of its callers.
-const double _kContainerPad = VelvetSpacing.md;
+const double _kContainerPad = 12;
 
 /// Where the overlay's 48×48 box must sit, on BOTH axes, measured in from the
 /// card's own top/trailing edge.
@@ -171,7 +171,7 @@ const double _kContainerPad = VelvetSpacing.md;
 /// [_kPlatformMinTapExtent] on each axis, so its own edge sits half an extent
 /// closer to the corner than its centre:
 ///
-///   inset = containerPad + iconSize / 2 - hitExtent / 2 = 16 + 12 - 24 = 4.0
+///   inset = containerPad + iconSize / 2 - hitExtent / 2 = 12 + 12 - 24 = 0.0
 ///
 /// [FavoriteHeartOverlay.slotWidth] is deliberately ABSENT from this formula.
 /// Centring on the 28dp placeholder slot instead of the 24dp icon drags the
@@ -203,13 +203,13 @@ const String _kLongLastName = 'Зварич-Пономаренко-Вишнев�
 /// placeholder slot reserved.
 ///
 /// Verified to be IDENTICAL to the committed pre-overlay tree by construction,
-/// not by assertion alone: the content box is `320 - 2*16 = 288`, less the
-/// 72dp thumbnail and its 16dp gap = 200, less the reserved slot. The
+/// not by assertion alone: the content box is `320 - 2*12 = 296`, less the
+/// 56dp avatar and its 12dp gap = 228, less the reserved slot. The
 /// committed tree spent exactly the same 28dp on the INLINE heart (24dp icon +
-/// 4dp left pad), so both trees leave the column 172dp. Group 4 asserts the
-/// delta from the slot-free 200dp as well, so a slot re-sized against the
+/// 4dp left pad), so both trees leave the column 200dp. Group 4 asserts the
+/// delta from the slot-free 228dp as well, so a slot re-sized against the
 /// abandoned 32dp draft moves this number AND breaks the delta.
-const double _kNameWidthWithSlot = 172.0;
+const double _kNameWidthWithSlot = 200.0;
 
 /// Auth-free favourite toggle — skips the production `build()`'s
 /// `ref.watch(authProvider)` so the heart renders with no auth graph. Mirrors

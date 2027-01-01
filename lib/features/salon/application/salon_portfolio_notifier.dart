@@ -13,6 +13,7 @@
 import 'package:beautica_mobile/core/media/portfolio/portfolio_notifier.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_owner.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderBase;
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 part 'salon_portfolio_notifier.g.dart';
@@ -30,5 +31,19 @@ Future<List<PortfolioPhoto>> salonPortfolio(Ref ref, String salonId) {
   // controller's local prepend / remove, or its invalidate fallback — reaches
   // it while it is alive (pinned by portfolio_edit_controller_test).
   keepAliveFor(ref, ref.read(portfolioCacheTtlProvider));
-  return ref.watch(portfolioProvider(PortfolioOwner.salon(salonId)).future);
+  return ref.watch(portfolioProvider(salonDelegateOwner(salonId)).future);
 }
+
+PortfolioOwner salonDelegateOwner(String salonId) =>
+    PortfolioOwner.salon(salonId);
+
+/// Phase 760 — forgets a FAILED load of [salonId]'s portfolio (the cache window
+/// keeps errors too), so the next read asks again. A loaded list is kept.
+void forgetFailedSalonPortfolio(ProviderContainer container, String salonId) =>
+    forgetFailedPortfolio(
+      container,
+      salonDelegateOwner(salonId),
+      <ProviderBase<AsyncValue<List<PortfolioPhoto>>>>[
+        salonPortfolioProvider(salonId),
+      ],
+    );

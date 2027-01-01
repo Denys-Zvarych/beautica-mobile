@@ -147,11 +147,24 @@ class _ClientShellState extends State<ClientShell> {
     final RouteMatchList routeConfig = GoRouter.of(
       context,
     ).routerDelegate.currentConfiguration;
-    final RouteMatch? leaf = routeConfig.lastOrNull;
+    // The leaf is the last page INSIDE this shell, not the last of the router:
+    // a page pushed over the whole shell (a profile) must not bring the bars
+    // back under it (phase 761 D20).
+    RouteMatchBase? leaf = routeConfig.matches
+        .whereType<ShellRouteMatch>()
+        .where((ShellRouteMatch m) => m.route is StatefulShellRoute)
+        .lastOrNull;
+    while (leaf is ShellRouteMatch) {
+      leaf = leaf.matches.lastOrNull;
+    }
     final String currentPath = leaf is ImperativeRouteMatch
         ? leaf.matches.fullPath
         : routeConfig.fullPath;
     final bool onBookingDetail = currentPath == _bookingDetailPattern;
+    // Phase 761 D1 — the results page brings its own header in place of the bar.
+    // Same matched-path read as above: the page is pushed, so the root `uri`
+    // still says `/search`.
+    final bool onSearchResults = currentPath == RouteNames.clientSearchResults;
 
     // ONE back-navigation policy for BOTH the platform back button (the
     // [PopScope] below) and the left-edge swipe (the [EdgeSwipeBack] further
@@ -186,12 +199,11 @@ class _ClientShellState extends State<ClientShell> {
       },
       child: Scaffold(
         backgroundColor: BrandColors.base,
-        // The body extends under the nav so the page shows beside the raised
-        // half of the centre disc. From the bar's top edge down the nav paints
-        // an opaque backdrop, so nothing of the page shows there. The nav keeps
-        // its slot (the whole disc stays hit-testable); the slot height reaches
-        // the branch pages as `MediaQuery.paddingOf(context).bottom`, which
-        // every scroll view with an explicit `padding` must add itself.
+        // The body extends under the nav: only the floating pill and the search
+        // disc are opaque, the page shows and takes taps around them (phase
+        // 752). The nav keeps its slot; the slot height reaches the branch pages
+        // as `MediaQuery.paddingOf(context).bottom`, which every scroll view
+        // with an explicit `padding` must add itself.
         extendBody: true,
         body: SafeArea(
           bottom: false,
@@ -201,34 +213,41 @@ class _ClientShellState extends State<ClientShell> {
               // branch by construction. The single `VelvetSpacing.sm` top inset
               // the per-screen bars used to carry now lives here, so the wordmark
               // sits at the SAME dy on every branch.
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  VelvetSpacing.lg,
-                  VelvetSpacing.sm,
-                  VelvetSpacing.lg,
-                  0,
+              // The slot stays when hidden, so the branch below keeps its
+              // element.
+              if (onSearchResults)
+                const SizedBox.shrink()
+              else
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    VelvetSpacing.lg,
+                    VelvetSpacing.sm,
+                    VelvetSpacing.lg,
+                    0,
+                  ),
+                  // Phase 361 — the bar is built ONCE per shell rebuild; the
+                  // unread flag is watched only inside [ConnectedNotificationBell]
+                  // (the `bell` slot), so a flag flip rebuilds the bell alone —
+                  // never the wordmark or the burger.
+                  child: ClientTopBar(
+                    // Single STABLE identity across every branch hop — the
+                    // element subtree is reused (updated in place) instead of
+                    // torn down and rebuilt on each `goBranch`. The only
+                    // per-branch differences (showBurger + the bell/burger
+                    // test keys) flow through props below via `_configFor`,
+                    // none of which need a new bar IDENTITY.
+                    key: const Key('client-top-bar'),
+                    onBell: () => _onBell(context),
+                    bell: ConnectedNotificationBell(buttonKey: config.bellKey),
+                    onBurger: config.showBurger
+                        ? () => _onBurger(context)
+                        : null,
+                    bellSemanticLabel: l10n.notificationBellLabel,
+                    burgerSemanticLabel: l10n.settingsHubMenuButton,
+                    bellKey: config.bellKey,
+                    burgerKey: config.burgerKey,
+                  ),
                 ),
-                // Phase 361 — the bar is built ONCE per shell rebuild; the
-                // unread flag is watched only inside [ConnectedNotificationBell]
-                // (the `bell` slot), so a flag flip rebuilds the bell alone —
-                // never the wordmark or the burger.
-                child: ClientTopBar(
-                  // Single STABLE identity across every branch hop — the
-                  // element subtree is reused (updated in place) instead of
-                  // torn down and rebuilt on each `goBranch`. The only
-                  // per-branch differences (showBurger + the bell/burger
-                  // test keys) flow through props below via `_configFor`,
-                  // none of which need a new bar IDENTITY.
-                  key: const Key('client-top-bar'),
-                  onBell: () => _onBell(context),
-                  bell: ConnectedNotificationBell(buttonKey: config.bellKey),
-                  onBurger: config.showBurger ? () => _onBurger(context) : null,
-                  bellSemanticLabel: l10n.notificationBellLabel,
-                  burgerSemanticLabel: l10n.settingsHubMenuButton,
-                  bellKey: config.bellKey,
-                  burgerKey: config.burgerKey,
-                ),
-              ),
               // Left-edge swipe-back — the gesture twin of the [PopScope]
               // system-back above, routed through the SAME [ShellBackDispatcher]
               // so the two can never drift. A committed rightward edge drag:

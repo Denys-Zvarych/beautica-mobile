@@ -143,7 +143,7 @@ void main() {
       final Text avg = tester.widget<Text>(
         find.byKey(const Key('master-review-summary-average')),
       );
-      expect(avg.data, '4.7');
+      expect(avg.data, '4,7');
       expect(find.byKey(Key('master-review-${_review.id}')), findsOneWidget);
     });
   });

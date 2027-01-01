@@ -34,13 +34,17 @@
 // House rules: finders are Key-based; the error line is asserted through its
 // `Key('search_query_min_length_hint')`, never through its UA copy.
 
+import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/discovery/domain/search_filters.dart';
 import 'package:beautica_mobile/shared/widgets/search_query_field.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import '../../helpers/pump_app.dart';
 
 const Key _fieldKey = Key('test_query_field');
 const Key _hintKey = Key('search_query_min_length_hint');
@@ -63,6 +67,309 @@ class _ProbeController extends TextEditingController {
 }
 
 void main() {
+  group('the whole well takes the tap (phase 778 D14)', () {
+    for (final double? slim in <double?>[null, 42]) {
+      testWidgets('slimHeight $slim: 2 dp inside the top and the bottom edge', (
+        tester,
+      ) async {
+        final TextEditingController controller = TextEditingController();
+        addTearDown(controller.dispose);
+        await tester.pumpApp(
+          Scaffold(
+            body: SearchQueryField(
+              fieldKey: _fieldKey,
+              controller: controller,
+              hintText: _hintText,
+              minLengthError: _minLengthError,
+              onChanged: (_) {},
+              slimHeight: slim,
+            ),
+          ),
+        );
+        bool focused() => tester
+            .widget<EditableText>(find.byType(EditableText))
+            .focusNode
+            .hasFocus;
+        final Rect well = tester.getRect(find.byType(NeumorphicInset));
+        for (final double y in <double>[well.top + 2, well.bottom - 2]) {
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pump();
+          expect(focused(), isFalse);
+
+          await tester.tapAt(Offset(well.center.dx, y));
+          await tester.pump();
+
+          expect(focused(), isTrue, reason: 'y $y in $well');
+        }
+      });
+    }
+
+    testWidgets('a tap on the error line gives no focus', (tester) async {
+      final TextEditingController controller = TextEditingController(text: 'м');
+      addTearDown(controller.dispose);
+      await tester.pumpApp(
+        Scaffold(
+          body: SearchQueryField(
+            fieldKey: _fieldKey,
+            controller: controller,
+            hintText: _hintText,
+            minLengthError: _minLengthError,
+            onChanged: (_) {},
+          ),
+        ),
+      );
+
+      await tester.tap(find.byKey(_hintKey));
+      await tester.pump();
+
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText))
+            .focusNode
+            .hasFocus,
+        isFalse,
+      );
+    });
+  });
+
+  group('errorGate (phase 778 D4)', () {
+    for (final double? slim in <double?>[null, 42]) {
+      testWidgets('slimHeight $slim: false hides the ring and the line, true '
+          'shows them, both gone at 3', (tester) async {
+        final TextEditingController controller = TextEditingController();
+        addTearDown(controller.dispose);
+        final ValueNotifier<bool> gate = ValueNotifier<bool>(false);
+        addTearDown(gate.dispose);
+        await tester.pumpApp(
+          Scaffold(
+            body: SearchQueryField(
+              fieldKey: _fieldKey,
+              controller: controller,
+              hintText: _hintText,
+              minLengthError: _minLengthError,
+              onChanged: (_) {},
+              slimHeight: slim,
+              errorGate: gate,
+            ),
+          ),
+        );
+        bool ring() => tester
+            .widget<NeumorphicInset>(find.byType(NeumorphicInset))
+            .hasError;
+        // The slim field leaves the line to its caller.
+        final Matcher line = slim == null ? findsOneWidget : findsNothing;
+
+        for (final String text in <String>['м', 'ма']) {
+          await tester.enterText(find.byKey(_fieldKey), text);
+          await tester.pump();
+          expect(ring(), isFalse, reason: text);
+          expect(find.byKey(_hintKey), findsNothing, reason: text);
+        }
+
+        gate.value = true;
+        await tester.pump();
+        expect(ring(), isTrue);
+        expect(find.byKey(_hintKey), line);
+
+        await tester.enterText(find.byKey(_fieldKey), 'ман');
+        await tester.pump();
+        expect(ring(), isFalse);
+        expect(find.byKey(_hintKey), findsNothing);
+      });
+    }
+  });
+
+  group('onClear / slimHeight (phase 759)', () {
+    const Key clearKey = Key('search_query_clear');
+
+    Future<void> pump(
+      WidgetTester tester,
+      TextEditingController controller, {
+      VoidCallback? onClear,
+      double? slimHeight,
+      ValueChanged<String>? onSubmitted,
+    }) => tester.pumpApp(
+      Scaffold(
+        body: Align(
+          alignment: Alignment.topCenter,
+          child: SearchQueryField(
+            fieldKey: _fieldKey,
+            controller: controller,
+            hintText: _hintText,
+            minLengthError: _minLengthError,
+            onChanged: (_) {},
+            onClear: onClear,
+            slimHeight: slimHeight,
+            onSubmitted: onSubmitted,
+          ),
+        ),
+      ),
+    );
+
+    testWidgets('both off: full height, no clear button, the error line', (
+      tester,
+    ) async {
+      final TextEditingController c = TextEditingController();
+      addTearDown(c.dispose);
+      await pump(tester, c);
+      expect(find.byKey(clearKey), findsNothing);
+      expect(
+        tester.getSize(find.byType(NeumorphicInset)).height,
+        VelvetSizes.field,
+      );
+      // The trailing gap as laid out: no room reserved for a clear button.
+      expect(
+        tester.getRect(find.byType(NeumorphicInset)).right -
+            tester.getRect(find.byKey(_fieldKey)).right,
+        VelvetSpacing.md,
+      );
+      await tester.enterText(find.byKey(_fieldKey), 'ab');
+      await tester.pump();
+      expect(find.byKey(clearKey), findsNothing);
+      expect(find.byKey(_hintKey), findsOneWidget);
+    });
+
+    testWidgets('onSubmitted: the search key reports the text once, typing '
+        'does not', (tester) async {
+      final TextEditingController c = TextEditingController();
+      addTearDown(c.dispose);
+      final List<String> submitted = <String>[];
+      await pump(tester, c, onSubmitted: submitted.add);
+      // Too short on purpose: the caller decides (D8).
+      await tester.enterText(find.byKey(_fieldKey), 'ab');
+      await tester.pump();
+      expect(submitted, isEmpty);
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pump();
+      expect(submitted, <String>['ab']);
+    });
+
+    testWidgets('onSubmitted null: the search key does nothing', (
+      tester,
+    ) async {
+      final TextEditingController c = TextEditingController();
+      addTearDown(c.dispose);
+      await pump(tester, c);
+      expect(
+        tester.widget<TextField>(find.byKey(_fieldKey)).onSubmitted,
+        isNull,
+      );
+      await tester.enterText(find.byKey(_fieldKey), 'манікюр');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(c.text, 'манікюр');
+    });
+
+    testWidgets('onClear: a 48 dp button only while there is text', (
+      tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      final TextEditingController c = TextEditingController();
+      addTearDown(c.dispose);
+      int cleared = 0;
+      await pump(tester, c, onClear: () => cleared++);
+      expect(find.byKey(clearKey), findsNothing);
+
+      await tester.enterText(find.byKey(_fieldKey), 'манікюр');
+      await tester.pump();
+      expect(tester.getSize(find.byKey(clearKey)), const Size(48, 48));
+      expect(
+        find.bySemanticsLabel(
+          lookupAppLocalizations(const Locale('uk')).searchQueryClear,
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(clearKey));
+      expect(cleared, 1);
+      handle.dispose();
+    });
+
+    testWidgets('360 dp x1.3: the empty field gives the hint the full width; '
+        'with text the cross does not cover it and nothing moves', (
+      tester,
+    ) async {
+      final TextEditingController c = TextEditingController();
+      addTearDown(c.dispose);
+      await tester.pumpApp(
+        Scaffold(
+          body: Align(
+            alignment: Alignment.topCenter,
+            child: SearchQueryField(
+              fieldKey: _fieldKey,
+              controller: c,
+              hintText: _hintText,
+              minLengthError: _minLengthError,
+              onChanged: (_) {},
+              onClear: c.clear,
+            ),
+          ),
+        ),
+        width: 360,
+        textScaleFactor: 1.3,
+      );
+      final Finder well = find.byType(NeumorphicInset);
+      final Finder input = find.byKey(_fieldKey);
+      final Rect emptyWell = tester.getRect(well);
+      final Rect emptyInput = tester.getRect(input);
+      // As without [SearchQueryField.onClear].
+      expect(emptyWell.right - emptyInput.right, VelvetSpacing.md);
+
+      await tester.enterText(input, 'манікюр з покриттям та дизайном нігтів');
+      await tester.pump();
+      expect(tester.getRect(well), emptyWell);
+      expect(tester.getRect(input).left, emptyInput.left);
+      expect(
+        tester.getRect(input).right,
+        // The drawn cross; its 48 dp tap box reaches 8 dp further.
+        lessThanOrEqualTo(
+          tester
+              .getRect(
+                // The glyph's own box; the Icon takes the whole 48 dp.
+                find.descendant(
+                  of: find.byKey(clearKey),
+                  matching: find.byType(RichText),
+                ),
+              )
+              .left,
+        ),
+      );
+
+      await tester.tap(find.byKey(clearKey));
+      await tester.pump();
+      expect(tester.getRect(input), emptyInput);
+    });
+
+    testWidgets('slimHeight: a slim well in a 48 dp target, fixed size, no '
+        'error line', (tester) async {
+      final TextEditingController c = TextEditingController();
+      addTearDown(c.dispose);
+      await pump(tester, c, slimHeight: 42);
+      expect(tester.getSize(find.byType(SearchQueryField)).height, 48);
+      expect(tester.getSize(find.byType(NeumorphicInset)).height, 42);
+
+      await tester.enterText(find.byKey(_fieldKey), 'ab');
+      await tester.pumpAndSettle();
+      expect(find.byKey(_hintKey), findsNothing);
+      expect(tester.getSize(find.byType(SearchQueryField)).height, 48);
+      expect(tester.getSize(find.byType(NeumorphicInset)).height, 42);
+
+      // The margin above the well still focuses the field.
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      final Rect r = tester.getRect(find.byType(SearchQueryField));
+      await tester.tapAt(Offset(r.center.dx, r.top + 1));
+      await tester.pump();
+      expect(
+        tester
+            .widget<EditableText>(find.byType(EditableText))
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
+    });
+  });
+
   /// Pumps the field around [controller]. Returns nothing — tests read the
   /// controller they own.
   Future<void> pumpField(

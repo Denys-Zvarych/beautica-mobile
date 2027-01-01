@@ -217,6 +217,19 @@ Finder clientCardScroll() => find
     )
     .first;
 
+/// Drags the card towards its end in finger-length steps until [done]. One
+/// huge drag overscrolls far past the end: a page landing during the
+/// spring-back flings the list to the top and pull-to-refreshes it (#372).
+Future<void> dragClientCardUntil(
+  WidgetTester tester,
+  bool Function() done,
+) async {
+  for (int i = 0; i < 40 && !done(); i++) {
+    await tester.drag(clientCardScroll(), const Offset(0, -400));
+    await AppHarness.settle(tester);
+  }
+}
+
 bool clientVisitsPageCalled(FakeBackend fb, int page) => fb.clientCardCalls.any(
   (String c) => c.startsWith('visits ') && c.contains(' page=$page '),
 );

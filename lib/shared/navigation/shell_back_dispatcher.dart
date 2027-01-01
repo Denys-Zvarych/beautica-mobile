@@ -7,6 +7,8 @@
 // route calls in feature code, NOT popping a nested branch navigator via its own
 // key (the exact primitive the platform back button already uses).
 
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
@@ -68,10 +70,11 @@ class ShellBackDispatcher {
   bool handleBack() {
     final NavigatorState? branch = _activeBranchNavigator;
     if (branch?.canPop() ?? false) {
-      // A detail page sits on top of the active branch — pop it (go to the
-      // PREVIOUS page). Do NOT change branch. `branch` is non-null here because
-      // `canPop()` above resolved on it.
-      branch?.pop();
+      // A detail page sits on top of the active branch — go to the PREVIOUS
+      // page. Do NOT change branch. `maybePop`, as system back does, so the
+      // page's `PopScope` is asked first (phase 761 D19). `branch` is non-null
+      // here because `canPop()` above resolved on it.
+      unawaited(branch?.maybePop());
       return true;
     }
     if (!_onHome) {

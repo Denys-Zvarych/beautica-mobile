@@ -121,6 +121,11 @@ import 'client_search_query_with_filters_flow_test.dart'
 import 'client_search_query_shrink_flow_test.dart'
     as client_search_query_shrink;
 import 'search_suggestions_flow_test.dart' as search_suggestions;
+import 'search_result_photos_flow_test.dart' as search_result_photos;
+import 'search_results_header_flow_test.dart' as search_results_header;
+import 'search_results_order_flow_test.dart' as search_results_order;
+import 'search_by_date_flow_test.dart' as search_by_date;
+import 'search_rating_filter_flow_test.dart' as search_rating_filter;
 import 'search_prefill_survives_name_edit_flow_test.dart'
     as search_prefill_survives_name_edit;
 import 'client_shell_flow_test.dart' as client_shell;
@@ -208,6 +213,7 @@ import 'staff_invite_by_phone_flow_test.dart' as staff_invite_by_phone;
 import 'salon_booking_coverage_retry_flow_test.dart'
     as salon_booking_coverage_retry;
 import 'salon_booking_flow_test.dart' as salon_booking;
+import 'booking_time_too_late_flow_test.dart' as booking_time_too_late;
 import 'salon_booking_service_cap_flow_test.dart' as salon_booking_service_cap;
 import 'salon_management_profile_flow_test.dart' as salon_management_profile;
 import 'salon_edit_forms_flow_test.dart' as salon_edit_forms;
@@ -223,7 +229,6 @@ import 'salon_archive_flow_test.dart' as salon_archive;
 import 'salon_booking_pager_flow_test.dart' as salon_booking_pager;
 import 'salon_create_booking_test.dart' as salon_create_booking;
 import 'salon_service_favourite_flow_test.dart' as salon_service_favourite;
-import 'salon_service_filter_flow_test.dart' as salon_service_filter;
 import 'schedule_apply_range_error_flow_test.dart'
     as schedule_apply_range_error;
 import 'schedule_edit_flow_test.dart' as schedule_edit;
@@ -290,6 +295,7 @@ import 'velvet_snack_flow_test.dart' as velvet_snack;
 import 'media_avatar_upload_flow_test.dart' as media_avatar_upload;
 import 'portfolio_data_layer_flow_test.dart' as portfolio_data_layer;
 import 'notification_bell_flow_test.dart' as notification_bell;
+import 'nav_bar_stays_still_flow_test.dart' as nav_bar_stays_still;
 import 'notification_tap_to_detail_flow_test.dart'
     as notification_tap_to_detail;
 import 'notifications_flow_test.dart' as notifications;
@@ -313,6 +319,7 @@ import 'salon_owner_view_master_portfolio_flow_test.dart'
 import 'portfolio_upload_flow_test.dart' as portfolio_upload;
 import 'portfolio_upload_cap_flow_test.dart' as portfolio_upload_cap;
 import 'portfolio_photo_viewer_flow_test.dart' as portfolio_photo_viewer;
+import 'small_photos_flow_test.dart' as small_photos;
 import 'ugc_report_content_flow_test.dart' as ugc_report_content;
 import 'ugc_profile_report_block_flow_test.dart' as ugc_profile_report_block;
 import 'ugc_blocked_clients_flow_test.dart' as ugc_blocked_clients;
@@ -542,6 +549,16 @@ void main() {
   // settlement, type a term, tap a SERVICE row, and prove the refetch when
   // the settlement changes while the term is still typed.
   group('search_suggestions_flow', search_suggestions.main);
+  // Phase 760 — work photos on search result cards: row drag, viewer, the
+  // rest past «+N», card → profile → back, forced logout.
+  group('search_result_photos_flow', search_result_photos.main);
+  // Phase 761 — the results header, and one order over masters and salons.
+  group('search_results_header_flow', search_results_header.main);
+  group('search_results_order_flow', search_results_order.main);
+  // Phase 762 — «Коли?»: a period, an empty day, «Прибрати дату», 429 / 503.
+  group('search_by_date_flow', search_by_date.main);
+  // Phase 767 — the rating filter: filter page, results, chip.
+  group('search_rating_filter_flow', search_rating_filter.main);
   // Search prefill survives a mid-session name edit (refreshUser) — the
   // `.select(user.id)` narrowing regression (Step 2.7 Rule 3b).
   group(
@@ -776,6 +793,8 @@ void main() {
   group('existing_user_phone_capture_flow', existing_user_phone_capture.main);
   group('staff_invite_by_phone_flow', staff_invite_by_phone.main);
   group('salon_booking_flow', salon_booking.main);
+  // Phase 780 — a refused (too close) time: message, fresh list on back.
+  group('booking_time_too_late_flow', booking_time_too_late.main);
   // Phase 266 (mobile-qa, Step 2.7 Rule 3b) — the getBookableMasters
   // degraded/retry sibling of `salon_booking_flow`: one selected service's
   // coverage fetch fails, must render the retry row (never the terminal
@@ -843,7 +862,6 @@ void main() {
   // favorite that the Beauty Passport genuinely reads back as a SALON row.
   // The MASTER-arm sibling of `service_favourite_flow`, registered beside it.
   group('salon_service_favourite_flow', salon_service_favourite.main);
-  group('salon_service_filter_flow', salon_service_filter.main);
   group('schedule_edit_flow', schedule_edit.main);
   group('schedule_first_create_flow', schedule_first_create.main);
   // SCH-85 (phase 661) — weekly editor quick-fill on a first-create.
@@ -1015,6 +1033,7 @@ void main() {
   group('salon_logo_surfaces_flow', salon_logo_surfaces_flow.main);
   group('own_avatar_surface_matrix', own_avatar_surface_matrix.main);
   group('notification_bell_flow', notification_bell.main);
+  group('nav_bar_stays_still_flow', nav_bar_stays_still.main);
   // Phase 363 — feed: ✓ per row, mark-all, pull-to-refresh, owner two-salon labels.
   group('notifications_mark_read_flow', notifications_mark_read.main);
   // Phase 412 — category-request decision row -> tap -> «Послуги».
@@ -1059,6 +1078,8 @@ void main() {
   // Phase 407 — full-screen portfolio photo viewer: public salon (12 photos,
   // «n / N», swipe, close, «+N»), public master, editor rail, forced logout.
   group('portfolio_photo_viewer_flow', portfolio_photo_viewer.main);
+  // Phase 758 — small photo copies, switch on.
+  group('small_photos_flow', small_photos.main);
   // Phase 424 — report a review (incl. «Інше» comment gate, 429 banner)
   // and a portfolio photo from the viewer; owner rail has no flag.
   group('ugc_report_content_flow', ugc_report_content.main);

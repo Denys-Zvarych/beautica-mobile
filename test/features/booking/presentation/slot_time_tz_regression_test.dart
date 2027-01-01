@@ -187,7 +187,7 @@ void main() {
 
       test('formatBookingWindow → Kyiv date + Kyiv start/end times', () {
         final DateTime end = crossing.add(const Duration(hours: 1));
-        final String out = formatBookingWindow(crossing, end);
+        final String out = formatBookingWindow(crossing, end, now: crossing);
 
         expect(out, contains('01:00–02:00'));
         expect(out, contains('18')); // Kyiv day, not the raw UTC "17"
@@ -212,17 +212,17 @@ void main() {
       test('formatFullDate → Kyiv weekday/day/genitive-month (confirm/success '
           '«Дата» row)', () {
         expect(
-          formatFullDate(crossing),
+          formatFullDate(crossing, now: crossing),
           '${weekdayName(kyivDate.weekday)}, '
           '${kyivDate.day} ${monthGenitive(kyivDate.month)}',
         );
-        expect(formatFullDate(crossing), contains('18'));
+        expect(formatFullDate(crossing, now: crossing), contains('18'));
       });
 
       test('formatStubDayLine → Kyiv genitive-month + short weekday (My '
           'Bookings card date stub)', () {
         expect(
-          formatStubDayLine(crossing),
+          formatStubDayLine(crossing, now: crossing),
           '${monthGenitive(kyivDate.month)}, '
           '${weekdayAbbrev(kyivDate.weekday)}',
         );

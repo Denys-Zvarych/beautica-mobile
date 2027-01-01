@@ -37,6 +37,34 @@ void main() {
     for (final InitParameters p in platform.inits) p.nonce,
   ];
 
+  Future<GoogleAdapterException> failedSheet({String? description}) async {
+    platform.authenticateError = GoogleSignInException(
+      code: GoogleSignInExceptionCode.canceled,
+      description: description,
+    );
+    try {
+      await adapter.authenticate();
+    } on GoogleAdapterException catch (e) {
+      return e;
+    }
+    fail('the sheet must fail');
+  }
+
+  test('a canceled sheet keeps its description in detail', () async {
+    final GoogleAdapterException e = await failedSheet(
+      description: '[16] Account reauth failed.',
+    );
+
+    expect(e.code, GoogleAdapterErrorCode.canceled);
+    expect(e.detail, contains('[16] Account reauth failed.'));
+  });
+
+  test('no description and no details -> a blank detail', () async {
+    final GoogleAdapterException e = await failedSheet();
+
+    expect(e.detail.trim(), isEmpty);
+  });
+
   test('two no-nonce calls -> one platform init', () async {
     await init();
     await init();

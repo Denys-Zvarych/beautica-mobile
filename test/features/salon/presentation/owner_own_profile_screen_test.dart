@@ -1573,9 +1573,12 @@ void main() {
       await pumpOwner(tester, media: media, salons: salonsFake());
       expect(media.masterPortfolioReads, hasLength(1));
 
+      // The indicator arms in proportion to the scroll area's height, which
+      // is the whole body: pull half of it, whatever the surface.
+      final Finder area = find.byType(SingleChildScrollView).first;
       await tester.fling(
-        find.byType(SingleChildScrollView).first,
-        const Offset(0, 400),
+        area,
+        Offset(0, tester.getSize(area).height / 2),
         1000,
       );
       await tester.pump();

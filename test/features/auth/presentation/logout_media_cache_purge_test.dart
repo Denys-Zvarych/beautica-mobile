@@ -30,7 +30,9 @@
 // shape — this test asserts exactly that.
 
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:beautica_mobile/core/errors/failures.dart';
 import 'package:beautica_mobile/core/media/beautica_image.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
 import 'package:beautica_mobile/features/auth/data/auth_repository_provider.dart';
@@ -58,6 +60,9 @@ import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 class _SpyMediaCacheManager implements BaseCacheManager {
   _SpyMediaCacheManager({this.throwOnEmpty = false});
 
+  /// Runs inside [emptyCache], to see the state at that moment.
+  Future<void> Function()? onEmpty;
+
   /// Makes the disk purge fail (a wedged sqflite store).
   final bool throwOnEmpty;
   int emptyCacheCalls = 0;
@@ -65,6 +70,7 @@ class _SpyMediaCacheManager implements BaseCacheManager {
   @override
   Future<void> emptyCache() async {
     emptyCacheCalls++;
+    await onEmpty?.call();
     if (throwOnEmpty) throw StateError('disk cache wedged');
   }
 
@@ -114,6 +120,41 @@ _makeAuthenticatedContainer() async {
   await pumpEventQueue();
 
   return (container, repo);
+}
+
+/// The keystore refuses every token write once [failWrites] is set.
+class _FailingWriteStorage extends FakeSecureStorage {
+  bool failWrites = false;
+
+  @override
+  Future<void> writeRefreshToken(String token) {
+    if (failWrites) throw StateError('keystore unavailable');
+    return super.writeRefreshToken(token);
+  }
+}
+
+/// A start-up over a stored [token]; [refresh] is what `/auth/refresh` answers.
+Future<(ProviderContainer, FakeAuthRepository, FakeSecureStorage)> _started({
+  String? token,
+  Object? refresh,
+  FakeSecureStorage? store,
+}) async {
+  final storage = store ?? FakeSecureStorage();
+  if (token != null) await storage.writeRefreshToken(token);
+  final repo = FakeAuthRepository()
+    ..refreshResult = refresh
+    ..meResult = _testUser;
+  final container = ProviderContainer(
+    retry: beauticaProviderRetry,
+    overrides: [
+      secureStorageProvider.overrideWith((_) => storage),
+      authRepositoryProvider.overrideWith((_) => repo),
+    ],
+  );
+  addTearDown(container.dispose);
+  await container.read(authProvider.future);
+  await pumpEventQueue();
+  return (container, repo, storage);
 }
 
 void main() {
@@ -252,6 +293,109 @@ void main() {
         container.read(authProvider).value,
         equals(const AuthSession.unauthenticated()),
       );
+    });
+  });
+
+  // Phase 758 - every other way a session ends or is replaced.
+  group('session end / replacement - media cache purge', () {
+    test('expired refresh token at start-up', () async {
+      final String payload = base64Url
+          .encode(utf8.encode('{"sub":"u1","exp":1}'))
+          .replaceAll('=', '');
+      await _started(token: 'h.$payload.s');
+      expect(spy.emptyCacheCalls, 1);
+    });
+
+    test('refused refresh token at start-up', () async {
+      await _started(token: 'stored', refresh: const UnauthorizedFailure());
+      expect(spy.emptyCacheCalls, 1);
+    });
+
+    test('a normal start-up with a valid session does NOT purge', () async {
+      final (container, _, _) = await _started(token: 'stored');
+      expect(container.read(authProvider).value, isA<Authenticated>());
+      expect(spy.emptyCacheCalls, 0);
+    });
+
+    test('a start-up with no stored token purges', () async {
+      await _started();
+      expect(spy.emptyCacheCalls, 1);
+    });
+
+    test('a sign-in with nothing kept adds no purge', () async {
+      final (container, _, _) = await _started();
+      await container.read(authProvider.notifier).login('a@b.test', 'pass123');
+      expect(container.read(authProvider).value, isA<Authenticated>());
+      expect(spy.emptyCacheCalls, 1, reason: 'the start-up one only');
+    });
+
+    test('a failed token save at verification drops the kept token', () async {
+      final store = _FailingWriteStorage();
+      final (container, _, _) = await _started(
+        token: 'kept',
+        refresh: const ServerFailure(statusCode: 503),
+        store: store,
+      );
+      store.failWrites = true;
+      await container
+          .read(authProvider.notifier)
+          .verifyEmail(email: 'a@b.test', otp: '123456');
+      expect(container.read(authProvider).value, isA<Authenticated>());
+      expect(await store.readRefreshToken(), isNull);
+    });
+
+    final Map<String, Future<void> Function(AuthNotifier, FakeAuthRepository)>
+    signIns = <String, Future<void> Function(AuthNotifier, FakeAuthRepository)>{
+      'password login': (n, _) => n.login('a@b.test', 'pass123'),
+      'registration with a session': (n, repo) async {
+        repo.registerResult = (_testUser, _testTokens);
+        await n.register(
+          email: 'a@b.test',
+          password: 'pass1234',
+          firstName: 'A',
+          lastName: 'B',
+        );
+      },
+      'social session': (n, _) => n.adoptSocialSession(_testUser, _testTokens),
+      'email verification': (n, _) =>
+          n.verifyEmail(email: 'a@b.test', otp: '123456'),
+      'invite acceptance': (n, _) => n.acceptInvite(
+        token: 'invite',
+        password: 'pass1234',
+        firstName: 'A',
+        lastName: 'B',
+      ),
+    };
+    for (final entry in signIns.entries) {
+      test('${entry.key} over a kept session purges first', () async {
+        // Start-up failed without a rejection: the old token stays.
+        final (container, repo, storage) = await _started(
+          token: 'kept',
+          refresh: const ServerFailure(statusCode: 503),
+        );
+        expect(spy.emptyCacheCalls, 0, reason: 'precondition');
+        final List<String?> storedAtPurge = <String?>[];
+        spy.onEmpty = () async =>
+            storedAtPurge.add(await storage.readRefreshToken());
+
+        await entry.value(container.read(authProvider.notifier), repo);
+        await pumpEventQueue();
+
+        expect(storedAtPurge, <String?>['kept']);
+        expect(container.read(authProvider).value, isA<Authenticated>());
+      });
+    }
+
+    test('a failing purge does not block the sign-in', () async {
+      spy = _SpyMediaCacheManager(throwOnEmpty: true);
+      debugMediaCacheManager = spy;
+      final (container, _, _) = await _started(
+        token: 'kept',
+        refresh: const ServerFailure(statusCode: 503),
+      );
+      await container.read(authProvider.notifier).login('a@b.test', 'pass123');
+      expect(spy.emptyCacheCalls, 1);
+      expect(container.read(authProvider).value, isA<Authenticated>());
     });
   });
 }

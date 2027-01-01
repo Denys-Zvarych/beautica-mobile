@@ -11,6 +11,7 @@ import 'package:beautica_mobile/features/booking/presentation/widgets/booking_cl
 import 'package:beautica_mobile/features/booking/presentation/widgets/master_strip.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/master_strip_shell.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -93,7 +94,7 @@ void main() {
         find.byKey(BookingClientStrip.defaultShellKey),
       );
       expect(node.label, contains('Оксана'));
-      expect(node.label, contains('4.9'));
+      expect(node.label, contains('4,9'));
       handle.dispose();
     });
   });
@@ -153,7 +154,7 @@ void main() {
         find.byKey(BookingClientStrip.defaultShellKey),
       );
       expect(node.label, contains('власний підпис'));
-      expect(node.label, isNot(contains('4.9')));
+      expect(node.label, isNot(contains('4,9')));
       handle.dispose();
     });
   });
@@ -176,7 +177,7 @@ void main() {
         ),
       );
       expect(renderedImageUrls(tester, within: _shell), <String>[_kAvatar]);
-      expect(_inReadout(_kRating.toStringAsFixed(1)), findsOneWidget);
+      expect(_inReadout(ratingText(_kRating, 'uk')), findsOneWidget);
       expect(_inReadout('($_kRatingCount)'), findsOneWidget);
       expect(_inReadout(MasterStrip.noRatingLabel), findsNothing);
       expect(
@@ -256,7 +257,7 @@ void main() {
       );
       final String label = tester.getSemantics(_shell).label;
       expect(label, contains('$_kFirst $_kLast'));
-      expect(label, contains(_kRating.toStringAsFixed(1)));
+      expect(label, contains(ratingText(_kRating, 'uk')));
       expect(label, endsWith(', $_kPhone'));
       handle.dispose();
     });
@@ -312,7 +313,7 @@ void main() {
           guestBooking(avg: _kRating, reviewCount: _kRatingCount),
         ),
       );
-      expect(_inReadout(_kRating.toStringAsFixed(1)), findsOneWidget);
+      expect(_inReadout(ratingText(_kRating, 'uk')), findsOneWidget);
     });
 
     testWidgets('fromBooking: an unrated guest shows «—»', (tester) async {

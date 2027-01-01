@@ -46,7 +46,14 @@ class ProfileScaffold extends StatelessWidget {
     this.shrinkTitle = false,
     this.slivers,
     this.bodyPadding,
+    this.behindBottomBar = false,
   });
+
+  /// Phase 752 — the page sits under a FLOATING nav bar, its own
+  /// [bottomNavBar] or an outer shell's: the body runs to the bottom edge and
+  /// the scroll padding takes the bar's inset. Leave `false` for a pinned,
+  /// opaque [bottomNavBar] (the public profile's booking shelf).
+  final bool behindBottomBar;
 
   /// Phase 591 — the body's scroll padding. `null` (the default) → the
   /// unchanged `lg / md / lg / xxl` every pre-existing caller renders. A
@@ -134,7 +141,10 @@ class ProfileScaffold extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: BrandColors.base,
+      // Phase 752 — only the pill is opaque: the page shows around it.
+      extendBody: behindBottomBar && bottomNavBar != null,
       body: SafeArea(
+        bottom: !behindBottomBar,
         child: Column(
           children: <Widget>[
             // Top bar — fixed height so the title never shifts between states.
@@ -142,7 +152,18 @@ class ProfileScaffold extends StatelessWidget {
             // Fix 2 (PERF HIGH-2): RepaintBoundary prevents the static top bar
             // from being rasterized again during animation frames driven by the
             // entrance stagger — only the scrollable body layer is repainted.
-            Expanded(child: RepaintBoundary(child: _buildScrollable(child))),
+            Expanded(
+              child: RepaintBoundary(
+                // Read BELOW the Scaffold, where `extendBody` publishes the
+                // bar's height.
+                child: Builder(
+                  builder: (BuildContext context) => _buildScrollable(
+                    child,
+                    behindBottomBar ? MediaQuery.paddingOf(context).bottom : 0,
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -188,7 +209,7 @@ class ProfileScaffold extends StatelessWidget {
   /// down to reload. The [AlwaysScrollableScrollPhysics] parent ensures the
   /// scroll physics always allow the indicator to be triggered, even when
   /// content underflows the viewport.
-  Widget _buildScrollable(Widget content) {
+  Widget _buildScrollable(Widget content, double barInset) {
     // AlwaysScrollableScrollPhysics ensures the RefreshIndicator gesture is
     // always interceptable, even when the content is shorter than the
     // viewport (e.g. loading skeleton or error state).
@@ -196,13 +217,14 @@ class ProfileScaffold extends StatelessWidget {
         ? const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics())
         : const BouncingScrollPhysics();
     final EdgeInsetsGeometry padding =
-        bodyPadding ??
-        const EdgeInsets.fromLTRB(
-          VelvetSpacing.lg,
-          VelvetSpacing.md,
-          VelvetSpacing.lg,
-          VelvetSpacing.xxl,
-        );
+        (bodyPadding ??
+                const EdgeInsets.fromLTRB(
+                  VelvetSpacing.lg,
+                  VelvetSpacing.md,
+                  VelvetSpacing.lg,
+                  VelvetSpacing.xxl,
+                ))
+            .add(EdgeInsets.only(bottom: barInset));
     final List<Widget>? tail = slivers;
     final Widget scrollable = tail == null
         ? SingleChildScrollView(
@@ -228,7 +250,11 @@ class ProfileScaffold extends StatelessWidget {
     final Future<void> Function()? refresh = onRefresh;
     if (refresh == null) return scrollable;
 
-    return AppRefreshIndicator(onRefresh: refresh, child: scrollable);
+    // Fills the body, so a pull below short content still refreshes.
+    return AppRefreshIndicator(
+      onRefresh: refresh,
+      child: SizedBox.expand(child: scrollable),
+    );
   }
 }
 

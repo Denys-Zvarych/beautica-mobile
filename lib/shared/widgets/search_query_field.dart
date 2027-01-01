@@ -48,6 +48,7 @@
 // («Скинути фільтри» clearing the box, the results screen's chip clearing the
 // applied query through the shared draft).
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -55,6 +56,7 @@ import 'package:beautica_mobile/core/theme/brand_colors.dart';
 import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/search/search_query_bounds.dart';
 
 /// Pill search field (recessed inset, leading magnifier) plus the below-minimum
@@ -69,7 +71,11 @@ class SearchQueryField extends StatefulWidget {
     required this.onChanged,
     this.minLength = kSearchMinQueryLength,
     this.maxLength = kSearchMaxQueryLength,
-  });
+    this.onClear,
+    this.slimHeight,
+    this.onSubmitted,
+    this.errorGate,
+  }) : assert(slimHeight == null || (slimHeight > 0 && slimHeight <= 48));
 
   /// Key placed on the inner [TextField] so widget tests can target it.
   /// Defaults to the filters screen's key, which is the only production host.
@@ -93,6 +99,26 @@ class SearchQueryField extends StatefulWidget {
 
   /// ADDITIVE (M509): input cap in characters. Default = discovery's 100.
   final int maxLength;
+
+  /// ADDITIVE (phase 759): non-null → a clear button (48 dp) while the field
+  /// holds text. `null` (default) → none.
+  final VoidCallback? onClear;
+
+  /// ADDITIVE (phase 759): non-null → the well gets this height inside a 48 dp
+  /// tap target and never changes size: the ring is painted over it and the
+  /// caller shows [minLengthError] elsewhere. `null` (default) → the field as
+  /// before.
+  final double? slimHeight;
+
+  /// ADDITIVE (phase 759, D8): forwarded to [TextField.onSubmitted]. It reports
+  /// every submit, also a too short text: the caller decides. `null` (default)
+  /// → nothing.
+  final ValueChanged<String>? onSubmitted;
+
+  /// ADDITIVE (phase 778 D4): non-null → the ring and the error line show only
+  /// while it is true AND the text is below [minLength]. `null` (default) →
+  /// whenever the text is below [minLength].
+  final ValueListenable<bool>? errorGate;
 
   @override
   State<SearchQueryField> createState() => _SearchQueryFieldState();
@@ -196,70 +222,149 @@ class _SearchQueryFieldState extends State<SearchQueryField> {
 
   @override
   Widget build(BuildContext context) {
+    final ValueListenable<bool>? gate = widget.errorGate;
+    // The field listens to the gate itself, so its host is not rebuilt for it.
+    final Widget field = gate == null
+        ? _field(showError: _belowMinimum)
+        : ValueListenableBuilder<bool>(
+            valueListenable: gate,
+            builder: (BuildContext context, bool tried, _) =>
+                _field(showError: tried && _belowMinimum),
+          );
+    final VoidCallback? clear = widget.onClear;
+    if (clear == null) return field;
+    return Stack(
+      children: <Widget>[
+        field,
+        Positioned(
+          right: 0,
+          top: 0,
+          child: ValueListenableBuilder<TextEditingValue>(
+            valueListenable: widget.controller,
+            builder: (BuildContext context, TextEditingValue value, _) =>
+                value.text.isEmpty
+                ? const SizedBox.shrink()
+                : Semantics(
+                    button: true,
+                    label: AppLocalizations.of(context).searchQueryClear,
+                    child: GestureDetector(
+                      key: const Key('search_query_clear'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: clear,
+                      child: const SizedBox.square(
+                        dimension: 48,
+                        child: Icon(
+                          Icons.close_rounded,
+                          size: 18,
+                          color: BrandColors.muted,
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The whole well takes the tap, not only the lower text field inside it
+  /// (phase 778 D14); in the slim form also the 48 dp around it.
+  Widget _tapTarget(Widget well) {
+    final double? slim = widget.slimHeight;
+    return TextFieldTapRegion(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: _focusNode.requestFocus,
+        child: slim == null
+            ? well
+            : Padding(
+                padding: EdgeInsets.symmetric(vertical: (48 - slim) / 2),
+                child: well,
+              ),
+      ),
+    );
+  }
+
+  /// The room after the text: the cross's only while it shows (phase 782 D4).
+  Widget _trailingGap() {
+    const Widget plain = SizedBox(width: VelvetSpacing.md);
+    if (widget.onClear == null) return plain;
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: widget.controller,
+      builder: (BuildContext context, TextEditingValue value, _) =>
+          value.text.isEmpty ? plain : const SizedBox(width: 40),
+    );
+  }
+
+  Widget _field({required bool showError}) {
+    final Widget well = NeumorphicInset(
+      radius: 28,
+      ringOverlay: widget.slimHeight != null,
+      focused: _focused,
+      // Red 2 dp ring while the term is below the backend minimum — the
+      // canonical error affordance (message_area.dart:108-110). `hasError`
+      // wins over `focused` inside NeumorphicInset, so the ring stays red
+      // while the user keeps typing in the offending field.
+      hasError: showError,
+      child: SizedBox(
+        height: widget.slimHeight ?? VelvetSizes.field,
+        child: Row(
+          children: <Widget>[
+            const SizedBox(width: VelvetSpacing.md + 2),
+            const Icon(
+              Icons.search_rounded,
+              color: BrandColors.muted,
+              size: 21,
+            ),
+            const SizedBox(width: VelvetSpacing.sm),
+            Expanded(
+              child: TextField(
+                key: widget.fieldKey,
+                controller: widget.controller,
+                focusNode: _focusNode,
+                onChanged: widget.onChanged,
+                onSubmitted: widget.onSubmitted,
+                textInputAction: TextInputAction.search,
+                // Keep the term inside what the backend will accept
+                // (sec LOW-1): `@Size(max = 100)` + `^[^\p{Cntrl}]*$` on
+                // both search DTOs. A pasted 300-character string, or one
+                // carrying an interior newline/tab, otherwise reaches the
+                // wire and 400s into a ResultsError whose Retry button
+                // re-issues the identical doomed request forever. Trimming
+                // in the repository cannot save it — trim strips only the
+                // ENDS.
+                maxLength: widget.maxLength,
+                maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                // Suppress the Material character counter: it would add a
+                // second line of chrome inside the VelvetTouch pill and
+                // break its fixed [VelvetSizes.field] height.
+                buildCounter: _noCounter,
+                inputFormatters: _formatters,
+                style: VelvetText.input(),
+                cursorColor: BrandColors.accent,
+                decoration: InputDecoration(
+                  isCollapsed: true,
+                  border: InputBorder.none,
+                  hintText: widget.hintText,
+                  hintStyle: _hintStyle,
+                ),
+              ),
+            ),
+            _trailingGap(),
+          ],
+        ),
+      ),
+    );
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        NeumorphicInset(
-          radius: 28,
-          focused: _focused,
-          // Red 2 dp ring while the term is below the backend minimum — the
-          // canonical error affordance (message_area.dart:108-110). `hasError`
-          // wins over `focused` inside NeumorphicInset, so the ring stays red
-          // while the user keeps typing in the offending field.
-          hasError: _belowMinimum,
-          child: SizedBox(
-            height: VelvetSizes.field,
-            child: Row(
-              children: <Widget>[
-                const SizedBox(width: VelvetSpacing.md + 2),
-                const Icon(
-                  Icons.search_rounded,
-                  color: BrandColors.muted,
-                  size: 21,
-                ),
-                const SizedBox(width: VelvetSpacing.sm),
-                Expanded(
-                  child: TextField(
-                    key: widget.fieldKey,
-                    controller: widget.controller,
-                    focusNode: _focusNode,
-                    onChanged: widget.onChanged,
-                    textInputAction: TextInputAction.search,
-                    // Keep the term inside what the backend will accept
-                    // (sec LOW-1): `@Size(max = 100)` + `^[^\p{Cntrl}]*$` on
-                    // both search DTOs. A pasted 300-character string, or one
-                    // carrying an interior newline/tab, otherwise reaches the
-                    // wire and 400s into a ResultsError whose Retry button
-                    // re-issues the identical doomed request forever. Trimming
-                    // in the repository cannot save it — trim strips only the
-                    // ENDS.
-                    maxLength: widget.maxLength,
-                    maxLengthEnforcement: MaxLengthEnforcement.enforced,
-                    // Suppress the Material character counter: it would add a
-                    // second line of chrome inside the VelvetTouch pill and
-                    // break its fixed [VelvetSizes.field] height.
-                    buildCounter: _noCounter,
-                    inputFormatters: _formatters,
-                    style: VelvetText.input(),
-                    cursorColor: BrandColors.accent,
-                    decoration: InputDecoration(
-                      isCollapsed: true,
-                      border: InputBorder.none,
-                      hintText: widget.hintText,
-                      hintStyle: _hintStyle,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: VelvetSpacing.md),
-              ],
-            ),
-          ),
-        ),
+        _tapTarget(well),
         // Error line — icon + copy, announced to screen readers the moment it
         // appears. Structure lifted from message_area.dart:150-167; the widget
         // key is unchanged so existing targeting keeps working.
-        if (_belowMinimum) ...<Widget>[
+        if (showError && widget.slimHeight == null) ...<Widget>[
           const SizedBox(height: VelvetSpacing.sm),
           Padding(
             padding: const EdgeInsets.only(left: 6),

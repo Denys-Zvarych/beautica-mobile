@@ -55,7 +55,7 @@ class _$LoginRequestSerializer implements PrimitiveSerializer<LoginRequest> {
       yield r'email';
       yield serializers.serialize(
         object.email,
-        specifiedType: const FullType(String),
+        specifiedType: const FullType.nullable(String),
       );
     }
     yield r'password';
@@ -67,7 +67,7 @@ class _$LoginRequestSerializer implements PrimitiveSerializer<LoginRequest> {
       yield r'identifier';
       yield serializers.serialize(
         object.identifier,
-        specifiedType: const FullType(String),
+        specifiedType: const FullType.nullable(String),
       );
     }
   }
@@ -98,8 +98,9 @@ class _$LoginRequestSerializer implements PrimitiveSerializer<LoginRequest> {
         case r'email':
           final valueDes = serializers.deserialize(
             value,
-            specifiedType: const FullType(String),
-          ) as String;
+            specifiedType: const FullType.nullable(String),
+          ) as String?;
+          if (valueDes == null) continue;
           result.email = valueDes;
           break;
         case r'password':
@@ -112,8 +113,9 @@ class _$LoginRequestSerializer implements PrimitiveSerializer<LoginRequest> {
         case r'identifier':
           final valueDes = serializers.deserialize(
             value,
-            specifiedType: const FullType(String),
-          ) as String;
+            specifiedType: const FullType.nullable(String),
+          ) as String?;
+          if (valueDes == null) continue;
           result.identifier = valueDes;
           break;
         default:

@@ -275,7 +275,7 @@ void main() {
       await _pump(tester, _FakeRepo(<ClientSummary>[_registered()]));
       // i18n-finder-ok: asserts the exact approved UA copy / data value
       expect(find.text('Оксана Мельник'), findsOneWidget);
-      expect(find.text('4.9'), findsOneWidget);
+      expect(find.text('4,9'), findsOneWidget);
       expect(
         tester.widget<Text>(find.byKey(ClientListRow.lastKey)).data,
         'Ост.: 7 лис',
@@ -326,7 +326,7 @@ void main() {
         _FakeRepo(<ClientSummary>[_registered(avg: null, count: 0)]),
       );
       expect(find.text('—'), findsOneWidget);
-      expect(find.text('0.0'), findsNothing);
+      expect(find.text('0,0'), findsNothing);
     });
 
     testWidgets('a client with no visits yet renders neither date line', (

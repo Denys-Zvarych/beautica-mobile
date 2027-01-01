@@ -103,14 +103,17 @@ import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
 import 'package:beautica_mobile/shared/formatters/duration_minutes.dart';
 import 'package:beautica_mobile/shared/formatters/service_price_display.dart';
 import 'package:beautica_mobile/shared/formatters/street_city_line.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_banner.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
+import 'package:beautica_mobile/shared/utils/scroll_first_error_into_view.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/skeleton_shimmer.dart';
 import 'package:beautica_mobile/features/location/presentation/saved_settlement_label.dart';
 
 import '../application/booking_calendar_invalidation.dart';
 import '../application/booking_detail_notifier.dart';
+import '../application/slot_picker_notifier.dart';
 import '../application/booking_notifier.dart';
 import '../application/booking_viewer_role.dart';
 import '../application/master_create_booking_notifier.dart';
@@ -153,6 +156,9 @@ class _BookingConfirmScreenState extends ConsumerState<BookingConfirmScreen> {
   /// drives the single inline error banner. Cleared at the start of each
   /// submit.
   Failure? _failure;
+
+  /// The error box, so a refusal can scroll it into view.
+  final GlobalKey _errorKey = GlobalKey();
 
   /// Phase 262 D5 — a SYNCHRONOUS reentrancy guard, closing a race window
   /// `masterCreateBookingProvider`'s own `isLoading` structurally cannot
@@ -662,6 +668,15 @@ class _BookingConfirmScreenState extends ConsumerState<BookingConfirmScreen> {
       // as inert for them as it was before this phase.
       _submitting.value = false;
       setState(() => _failure = failure);
+      // The box is the last thing on the page: show it above the button.
+      scrollIntoViewAfterFrame(_errorKey, margin: VelvetSpacing.md);
+      // Phase 780 — the chosen time is gone: the time page behind loads the
+      // day again, so «back» never offers the refused time.
+      if (failure is ConflictFailure &&
+          guest == null &&
+          ref.exists(slotPickerProvider)) {
+        unawaited(ref.read(slotPickerProvider.notifier).reload());
+      }
     }
   }
 
@@ -706,6 +721,8 @@ class _BookingConfirmScreenState extends ConsumerState<BookingConfirmScreen> {
 
     return PopOrGoScope(
       fallback: RouteNames.clientHome,
+      // Phase 780 (D7) — the page stays until the request is answered.
+      blocked: inFlight,
       child: Scaffold(
         backgroundColor: BrandColors.base,
         bottomNavigationBar: ready
@@ -748,7 +765,9 @@ class _BookingConfirmScreenState extends ConsumerState<BookingConfirmScreen> {
               BookingTopBar(
                 title: l10n.bookingConfirmScreenTitle,
                 backSemantics: l10n.bookingConfirmBackSemantics,
-                onBack: () => context.popOrGo(RouteNames.clientHome),
+                onBack: () {
+                  if (!inFlight) context.popOrGo(RouteNames.clientHome);
+                },
                 backKey: const Key('booking-confirm-back'),
               ),
               Expanded(
@@ -812,6 +831,7 @@ class _BookingConfirmScreenState extends ConsumerState<BookingConfirmScreen> {
                       showComment:
                           !_isReschedule && !widget.args.hideMasterIdentity,
                       failure: _failure,
+                      errorKey: _errorKey,
                       hideMasterIdentity: widget.args.hideMasterIdentity,
                       // Phase 262 D6 — only the walk-in branch gets a
                       // recoverable refresh action on a duplicate-409; `null`
@@ -845,6 +865,7 @@ class _ConfirmBody extends StatelessWidget {
     required this.maxComment,
     required this.showComment,
     required this.failure,
+    required this.errorKey,
     this.hideMasterIdentity = false,
     this.onDuplicateRefresh,
     this.guest,
@@ -870,6 +891,9 @@ class _ConfirmBody extends StatelessWidget {
   /// The last submit failure, or `null` — drives the single inline error
   /// banner pinned at the end of the scroll body (directly above the CTA).
   final Failure? failure;
+
+  /// Held by the error box (the screen scrolls it into view).
+  final GlobalKey errorKey;
 
   /// `true` when the viewer IS the master being booked (the walk-in path) —
   /// hides the master identity card, its `Hero`, and the address block.
@@ -1029,7 +1053,7 @@ class _ConfirmBody extends StatelessWidget {
             showAddress: !hideMasterIdentity,
             addressLine: addressLine,
             addressDetail: addressDetail,
-            dateLabel: formatFullDate(startAt),
+            dateLabel: formatFullDate(startAt, now: clockNow(context)),
             timeLabel: formatTimeRange(startAt, totalDurationMinutes),
             selections: selections,
           ),
@@ -1044,6 +1068,7 @@ class _ConfirmBody extends StatelessWidget {
           if (failure != null) ...<Widget>[
             const SizedBox(height: VelvetSpacing.md),
             _SubmitErrorBanner(
+              key: errorKey,
               failure: failure!,
               onRefresh: onDuplicateRefresh,
             ),
@@ -1058,7 +1083,7 @@ class _ConfirmBody extends StatelessWidget {
 /// icon + the failure's localized message in a bordered neumorphic card, pinned
 /// at the end of the scroll body so it reads directly above the pinned CTA.
 class _SubmitErrorBanner extends StatelessWidget {
-  const _SubmitErrorBanner({required this.failure, this.onRefresh});
+  const _SubmitErrorBanner({super.key, required this.failure, this.onRefresh});
 
   final Failure failure;
 

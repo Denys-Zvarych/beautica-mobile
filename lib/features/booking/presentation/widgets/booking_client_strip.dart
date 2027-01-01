@@ -43,6 +43,7 @@ import 'package:flutter/material.dart';
 
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart'
     show PhotoViewerReport;
 
@@ -242,7 +243,7 @@ class BookingClientStrip extends StatelessWidget {
     } else {
       computed = l10n.bookingDetailClientRatedSemantics(
         displayName,
-        rating.toStringAsFixed(1),
+        ratingText(rating, l10n.localeName),
         l10n.salonReviewCountLabel(reviewCount),
       );
     }

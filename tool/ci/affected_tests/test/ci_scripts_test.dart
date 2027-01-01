@@ -9,7 +9,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-import '../bin/gen_integration_entry.dart' show testWidgetsCount;
+import '../bin/gen_integration_entry.dart' show costWeights, testWidgetsCount;
 
 /// Phase 401 audit cycles 1 + 4: behaviour of the base-owned
 /// `run_it_attempt.sh` the workflow runs from `trusted/` (S5 / P3 / P5 / P7,
@@ -1463,11 +1463,14 @@ exec "$jq" "\$@"
         ))
           m.group(1)!,
       };
-      int size(String n) => testWidgetsCount(
+      int plain(String n) => testWidgetsCount(
         File(
           p.join(repoRoot, 'integration_test', '${n}_test.dart'),
         ).readAsStringSync(),
       );
+      // Loads as the splitter sees them; the limit stays the largest PLAIN count.
+      int size(String n) =>
+          costWeights['integration_test/${n}_test.dart'] ?? plain(n);
       final seen = <String>[];
       final loads = <int>[];
       for (var k = 1; k <= 12; k++) {
@@ -1486,7 +1489,7 @@ exec "$jq" "\$@"
       loads.sort();
       expect(
         loads.last - loads.first,
-        lessThanOrEqualTo(want.map(size).reduce((a, b) => a > b ? a : b)),
+        lessThanOrEqualTo(want.map(plain).reduce((a, b) => a > b ? a : b)),
         reason: '$loads',
       );
     });

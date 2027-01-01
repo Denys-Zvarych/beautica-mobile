@@ -100,6 +100,11 @@ import 'client_search_query_with_filters_flow_test.dart'
 import 'client_search_query_shrink_flow_test.dart'
     as client_search_query_shrink;
 import 'search_suggestions_flow_test.dart' as search_suggestions;
+import 'search_result_photos_flow_test.dart' as search_result_photos;
+import 'search_results_header_flow_test.dart' as search_results_header;
+import 'search_results_order_flow_test.dart' as search_results_order;
+import 'search_by_date_flow_test.dart' as search_by_date;
+import 'search_rating_filter_flow_test.dart' as search_rating_filter;
 import 'search_prefill_survives_name_edit_flow_test.dart'
     as search_prefill_survives_name_edit;
 import 'client_shell_flow_test.dart' as client_shell;
@@ -131,6 +136,7 @@ import 'salon_pending_invites_flow_test.dart' as salon_pending_invites;
 import 'salon_staff_settings_flow_test.dart' as salon_staff_settings;
 import 'portfolio_render_flow_test.dart' as portfolio_render;
 import 'portfolio_photo_viewer_flow_test.dart' as portfolio_photo_viewer;
+import 'small_photos_flow_test.dart' as small_photos;
 import 'ugc_report_content_flow_test.dart' as ugc_report_content;
 import 'ugc_profile_report_block_flow_test.dart' as ugc_profile_report_block;
 import 'ugc_blocked_clients_flow_test.dart' as ugc_blocked_clients;
@@ -335,6 +341,16 @@ void main() {
   // changes while the term is still typed. Registered beside the other
   // client_search_* flows, whose fixtures and harness it shares.
   group('search_suggestions_flow', search_suggestions.main);
+  // Phase 760 — work photos on search result cards: row drag, viewer, the
+  // rest past «+N», card → profile → back, forced logout.
+  group('search_result_photos_flow', search_result_photos.main);
+  // Phase 761 — the results header, and one order over masters and salons.
+  group('search_results_header_flow', search_results_header.main);
+  group('search_results_order_flow', search_results_order.main);
+  // Phase 762 — «Коли?»: a period, an empty day, «Прибрати дату», 429 / 503.
+  group('search_by_date_flow', search_by_date.main);
+  // Phase 767 — the rating filter: filter page, results, chip.
+  group('search_rating_filter_flow', search_rating_filter.main);
   // Search prefill survives a mid-session name edit (refreshUser) — the
   // `.select(user.id)` narrowing regression (Step 2.7 Rule 3b).
   group(
@@ -430,6 +446,8 @@ void main() {
   // Phase 407 — full-screen portfolio photo viewer: public salon (12 photos,
   // «n / N», swipe, close, «+N»), public master, editor rail, forced logout.
   group('portfolio_photo_viewer_flow', portfolio_photo_viewer.main);
+  // Phase 758 — small photo copies, switch on.
+  group('small_photos_flow', small_photos.main);
   // Phase 424 — report a review (incl. «Інше» comment gate, 429 banner)
   // and a portfolio photo from the viewer; owner rail has no flag.
   group('ugc_report_content_flow', ugc_report_content.main);

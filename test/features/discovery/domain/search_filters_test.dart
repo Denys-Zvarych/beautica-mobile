@@ -34,8 +34,14 @@ void main() {
       expect(const SearchFilters(query: 'Манікюр').activeFilterCount, 0);
     });
 
-    test('a minRating alone is NOT counted (not surfaced as a facet)', () {
-      expect(const SearchFilters(minRating: 4).activeFilterCount, 0);
+    test('a rating floor alone counts 1 (phase 767 D8)', () {
+      for (final double floor in kSearchRatingFloors) {
+        expect(SearchFilters(minRating: floor).activeFilterCount, 1);
+      }
+    });
+
+    test('the offered rating floors are 4.0 and 4.5 (D1)', () {
+      expect(kSearchRatingFloors, <double>[4, 4.5]);
     });
 
     group('each single facet contributes exactly 1', () {
@@ -120,9 +126,9 @@ void main() {
       );
     });
 
-    test('a fully-populated filter maxes out at 5 facets', () {
-      // All five clearable facets set + the non-facet query/sort/minRating that
-      // must NOT inflate the count beyond 5.
+    test('a fully-populated filter maxes out at 6 facets', () {
+      // All six clearable facets set + the non-facet query/sort that must NOT
+      // inflate the count beyond 6.
       const filters = SearchFilters(
         query: 'Манікюр',
         cityId: 'c1',
@@ -134,7 +140,33 @@ void main() {
         minRating: 4,
         sort: SearchSort.priceDesc,
       );
-      expect(filters.activeFilterCount, 5);
+      expect(filters.activeFilterCount, 6);
+    });
+  });
+
+  group('SearchFilters dates (phase 762)', () {
+    final DateTime today = DateTime(2026, 12, 30);
+    SearchFilters period(int from, int to) => SearchFilters(
+      dateFrom: DateTime(2026, 12, from),
+      dateTo: DateTime(2026, 12, to),
+    );
+
+    test('are part of equality and not counted as a filter', () {
+      expect(period(30, 31), isNot(period(30, 30)));
+      expect(period(30, 31).activeFilterCount, 0);
+    });
+
+    test('a wholly past period is removed', () {
+      expect(period(20, 29).withDatesFrom(today), const SearchFilters());
+    });
+
+    test('a period that began before today starts today', () {
+      expect(period(20, 31).withDatesFrom(today), period(30, 31));
+    });
+
+    test('today and later are left alone', () {
+      final SearchFilters f = period(30, 31);
+      expect(identical(f.withDatesFrom(today), f), isTrue);
     });
   });
 }

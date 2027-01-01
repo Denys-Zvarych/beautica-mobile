@@ -17,6 +17,7 @@
 // backend's `GET /clients/me/rating` ships — so there is nothing to invalidate
 // there. Wire that invalidation in when the provider lands.
 
+import 'package:flutter_riverpod/misc.dart';
 import 'package:riverpod_annotation/riverpod_annotation.dart';
 
 import '../data/booking_providers.dart';
@@ -42,18 +43,31 @@ class LeaveReview extends _$LeaveReview {
     required int rating,
     String? comment,
   }) async {
-    state = const AsyncLoading<void>();
-    state = await AsyncValue.guard(() async {
-      await ref
-          .read(bookingRepositoryProvider)
-          .createReview(bookingId: bookingId, rating: rating, comment: comment);
-      // Flip the detail screen's `canReview` to false (server-computed) so the
-      // entry CTA disappears and any stale review deep link lands on the
-      // not-reviewable info state. bookingDetailProvider fetches GET
-      // /bookings/{id} and never watches leaveReviewProvider (this notifier is
-      // invoked imperatively from the screen), so there is no back-edge.
-      // cycle-safe: bookingDetailProvider never watches leaveReviewProvider — no back-edge.
-      ref.invalidate(bookingDetailProvider(bookingId));
-    });
+    // Phase 780 (D9) — holds this autoDispose provider until the answer, so
+    // the refresh below also runs when the page was closed mid-request.
+    final KeepAliveLink link = ref.keepAlive();
+    try {
+      state = const AsyncLoading<void>();
+      final AsyncValue<void> result = await AsyncValue.guard(() async {
+        await ref
+            .read(bookingRepositoryProvider)
+            .createReview(
+              bookingId: bookingId,
+              rating: rating,
+              comment: comment,
+            );
+        // Flip the detail screen's `canReview` to false (server-computed) so the
+        // entry CTA disappears and any stale review deep link lands on the
+        // not-reviewable info state. bookingDetailProvider fetches GET
+        // /bookings/{id} and never watches leaveReviewProvider (this notifier is
+        // invoked imperatively from the screen), so there is no back-edge.
+        // cycle-safe: bookingDetailProvider never watches leaveReviewProvider — no back-edge.
+        ref.invalidate(bookingDetailProvider(bookingId));
+      });
+      // Not mounted only when the whole container is gone.
+      if (ref.mounted) state = result;
+    } finally {
+      link.close();
+    }
   }
 }

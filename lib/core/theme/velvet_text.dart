@@ -114,6 +114,13 @@ abstract final class VelvetText {
   static TextStyle label() => _labelStyle;
   static TextStyle link() => _linkStyle;
 
+  /// Phase 759 — [input] at 13 dp without tracking, for the slim 36 dp
+  /// locality / date pill of the results header.
+  static final TextStyle inputSlim = _inputStyle.copyWith(
+    fontSize: 13,
+    letterSpacing: 0,
+  );
+
   /// Phase 676 (M675) — the «Незабаром» chip on a disabled social button:
   /// [label] at 11 dp with a 0.2 tracking, in the latte accent.
   static final TextStyle comingSoonChip = _labelStyle.copyWith(

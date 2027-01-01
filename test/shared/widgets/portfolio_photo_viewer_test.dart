@@ -24,11 +24,14 @@ import 'package:beautica_mobile/shared/widgets/portfolio_photo_viewer.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../../helpers/fake_media_cache.dart';
+import '../../helpers/png_fixtures.dart';
 import '../../helpers/pump_app.dart';
 import '../../helpers/rendered_image_url.dart';
+import '../../helpers/until.dart';
 
 /// UA copy resolved from the ARB (no Cyrillic literals in finders).
 final AppLocalizations _l10n = lookupAppLocalizations(const Locale('uk'));
@@ -186,6 +189,179 @@ Future<void> _pinch(
 }
 
 void main() {
+  group('viewer — totalCount / rest (phase 759)', () {
+    const PortfolioPhoto p4 = PortfolioPhoto(
+      id: 'p4',
+      url: 'https://media.test/4.webp',
+    );
+
+    Future<void> open(
+      WidgetTester tester, {
+      required Future<List<PortfolioPhoto>> rest,
+      int initialIndex = 2,
+      int totalCount = 12,
+    }) async {
+      await tester.pumpApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => TextButton(
+              key: _open,
+              onPressed: () => showPortfolioPhotoViewer(
+                context,
+                _photos,
+                initialIndex,
+                totalCount: totalCount,
+                rest: rest,
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(_open));
+      await tester.pumpAndSettle();
+    }
+
+    int pageCount(WidgetTester tester) =>
+        (tester.widget<PageView>(_pager).childrenDelegate
+                as SliverChildBuilderDelegate)
+            .childCount ??
+        -1;
+
+    testWidgets('«3 / 12» before rest, then appends by id without duplicates', (
+      tester,
+    ) async {
+      final Completer<List<PortfolioPhoto>> rest =
+          Completer<List<PortfolioPhoto>>();
+      await open(tester, rest: rest.future);
+      expect(_counterText(3, 12), findsOneWidget);
+      expect(pageCount(tester), 3);
+
+      // p2 is missing (just removed) and p1/p3 repeat.
+      rest.complete(<PortfolioPhoto>[_photos[0], _photos[2], p4, p4]);
+      await tester.pumpAndSettle();
+
+      expect(pageCount(tester), 4);
+      expect(_counterText(3, 4), findsOneWidget);
+      expect(_page('p3'), findsOneWidget, reason: 'nothing jumps');
+      await tester.fling(_pager, const Offset(-600, 0), 2000);
+      await tester.pumpAndSettle();
+      expect(_page('p4'), findsOneWidget);
+      expect(_counterText(4, 4), findsOneWidget);
+    });
+
+    for (final (int total, int counted) in <(int, int)>[(35, 30), (2, 3)]) {
+      testWidgets('totalCount $total: «3 / $counted» while rest is pending', (
+        tester,
+      ) async {
+        await open(
+          tester,
+          rest: Completer<List<PortfolioPhoto>>().future,
+          totalCount: total,
+        );
+        expect(_counterText(3, counted), findsOneWidget);
+      });
+    }
+
+    testWidgets('rest without the photo on screen: it stays where it is', (
+      tester,
+    ) async {
+      final Completer<List<PortfolioPhoto>> rest =
+          Completer<List<PortfolioPhoto>>();
+      await open(tester, rest: rest.future);
+      rest.complete(<PortfolioPhoto>[_photos[0], _photos[1], p4]);
+      await tester.pumpAndSettle();
+      expect(_page('p3'), findsOneWidget);
+      expect(_counterText(3, 4), findsOneWidget);
+    });
+
+    testWidgets('totalCount without rest: the counter shows the pages', (
+      tester,
+    ) async {
+      await tester.pumpApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => TextButton(
+              key: _open,
+              onPressed: () =>
+                  showPortfolioPhotoViewer(context, _photos, 0, totalCount: 12),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(_open));
+      await tester.pumpAndSettle();
+      expect(_counterText(1, 3), findsOneWidget);
+    });
+
+    testWidgets('a failed rest of a viewer that never opens is not an '
+        'unhandled error', (tester) async {
+      await tester.pumpApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => TextButton(
+              key: _open,
+              onPressed: () {
+                showPortfolioPhotoViewer(context, _photos, 0);
+                // Dropped by the single-flight guard: nobody listens.
+                showPortfolioPhotoViewer(
+                  context,
+                  _photos,
+                  0,
+                  rest: Future<List<PortfolioPhoto>>.error(
+                    Exception('offline'),
+                  ),
+                );
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(_open));
+      await tester.pumpAndSettle();
+      expect(_viewer, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('appends no further than the product cap', (tester) async {
+      await open(
+        tester,
+        rest: Future<List<PortfolioPhoto>>.value(<PortfolioPhoto>[
+          for (int i = 0; i < 40; i++)
+            PortfolioPhoto(id: 'r$i', url: 'https://media.test/r$i.webp'),
+        ]),
+      );
+      expect(pageCount(tester), kPortfolioMaxPhotos);
+    });
+
+    testWidgets('rest fails: the counter falls back to the loaded number', (
+      tester,
+    ) async {
+      final Completer<List<PortfolioPhoto>> rest =
+          Completer<List<PortfolioPhoto>>();
+      await open(tester, rest: rest.future);
+      rest.completeError(Exception('offline'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(_counterText(3, 3), findsOneWidget);
+      expect(pageCount(tester), 3);
+    });
+
+    testWidgets('rest resolving after close is ignored', (tester) async {
+      final Completer<List<PortfolioPhoto>> rest =
+          Completer<List<PortfolioPhoto>>();
+      await open(tester, rest: rest.future);
+      await tester.tap(find.byKey(PortfolioPhotoViewer.closeKey));
+      await tester.pumpAndSettle();
+      expect(_viewer, findsNothing);
+      rest.complete(<PortfolioPhoto>[p4]);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   setUp(() {
     MediaConfig.debugAllowedHosts = <String>{'media.test'};
     debugMediaCacheManager = FakeMediaCacheManager(mediaLoadingForever);
@@ -868,6 +1044,235 @@ void main() {
         find.descendant(of: _viewer, matching: find.byType(Hero)),
         findsNothing,
       );
+    });
+  });
+  _smallCopyTests();
+}
+
+/// Phase 758 (D8) — the tile's painted copy stands in for the original.
+void _smallCopyTests() {
+  group('small copy first (phase 758)', () {
+    const PortfolioPhoto one = PortfolioPhoto(
+      id: 's1',
+      url: 'https://media.test/portfolio/s1.png',
+    );
+    const PortfolioPhoto two = PortfolioPhoto(
+      id: 's2',
+      url: 'https://media.test/portfolio/s2.png',
+    );
+    late List<String> requests;
+    late Stream<FileResponse> Function(String url) originalAnswer;
+
+    bool isSmall(String u) => u.contains('/cdn-cgi/');
+    int count(String u) => requests.where((String r) => r == u).length;
+
+    setUp(() {
+      MediaConfig.debugSmallPhotos = true;
+      MediaConfig.debugAllowedHosts = <String>{'media.test'};
+      MediaConfig.debugPublicHosts = <String>{'media.test'};
+      PaintingBinding.instance.imageCache.clear();
+      requests = <String>[];
+      originalAnswer = mediaLoadingForever;
+      debugMediaCacheManager = FakeMediaCacheManager((String u) {
+        requests.add(u);
+        return isSmall(u)
+            ? mediaLoadedWith(u, pngSolid(16))
+            : originalAnswer(u);
+      });
+    });
+    tearDown(() {
+      debugMediaCacheManager = null;
+      MediaConfig.debugSmallPhotos = null;
+      MediaConfig.debugAllowedHosts = null;
+      MediaConfig.debugPublicHosts = null;
+    });
+
+    Future<void> pumpTiles(
+      WidgetTester tester, {
+      bool tiles = true,
+      bool hero = false,
+    }) async {
+      const List<PortfolioPhoto> photos = <PortfolioPhoto>[one, two];
+      await tester.pumpApp(
+        Scaffold(
+          body: Builder(
+            builder: (BuildContext context) => Column(
+              children: <Widget>[
+                for (final PortfolioPhoto p in photos)
+                  if (tiles)
+                    Hero(
+                      tag: hero ? p.id : 'tile-${p.id}',
+                      child: RemoteImage(
+                        url: p.url,
+                        width: 80,
+                        height: 80,
+                        borderRadius: BorderRadius.zero,
+                        fallback: const SizedBox(),
+                      ),
+                    ),
+                TextButton(
+                  key: _open,
+                  onPressed: () => showPortfolioPhotoViewer(
+                    context,
+                    photos,
+                    0,
+                    heroTagOf: hero ? (PortfolioPhoto p) => p.id : null,
+                  ),
+                  child: const Text('open'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (!tiles) return;
+      await pumpUntilReal(
+        tester,
+        () =>
+            debugPaintedSmallCopy(one.url) != null &&
+            debugPaintedSmallCopy(two.url) != null,
+        name: 'both tiles painted',
+      );
+    }
+
+    /// Whether a picture is actually painted under [within].
+    bool painted(WidgetTester tester, Finder within) => tester
+        .widgetList<RawImage>(
+          find.descendant(
+            of: within,
+            matching: find.byType(RawImage, skipOffstage: false),
+            skipOffstage: false,
+          ),
+        )
+        .any((RawImage r) => r.image != null);
+
+    Finder pageOf(PortfolioPhoto p) =>
+        find.byKey(PortfolioPhotoViewer.pageKey(p.id), skipOffstage: false);
+
+    Finder brokenOn(PortfolioPhoto p) => find.descendant(
+      of: pageOf(p),
+      matching: find.byIcon(Icons.broken_image_outlined),
+    );
+
+    Future<void> open(WidgetTester tester) async {
+      await tester.tap(find.byKey(_open));
+      await tester.pumpAndSettle();
+      await pumpUntilReal(
+        tester,
+        () => count(one.url) > 0,
+        name: 'original asked',
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the first frame after the tap paints the tile\'s picture', (
+      tester,
+    ) async {
+      await pumpTiles(tester);
+      expect(requests.every(isSmall), isTrue);
+      await tester.tap(find.byKey(_open));
+      await tester.pump();
+      expect(painted(tester, pageOf(one)), isTrue);
+    });
+
+    testWidgets('it is painted during the Hero flight', (tester) async {
+      await pumpTiles(tester, hero: true);
+      await tester.tap(find.byKey(_open));
+      await tester.pump();
+      // fixed-wait-ok: a frame in the middle of the route transition
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(painted(tester, find.byType(Overlay).first), isTrue);
+    });
+
+    testWidgets('it is painted after a swipe', (tester) async {
+      await pumpTiles(tester);
+      await open(tester);
+      await tester.fling(_pager, const Offset(-400, 0), 1000);
+      await tester.pumpAndSettle();
+      expect(painted(tester, pageOf(two)), isTrue);
+    });
+
+    testWidgets('a tap asks for each original once and no new copy', (
+      tester,
+    ) async {
+      await pumpTiles(tester);
+      final int copies = requests.length;
+      await open(tester);
+      expect(count(one.url), 1);
+      expect(requests.where(isSmall).length, copies);
+    });
+
+    testWidgets('a tile never painted: no small request', (tester) async {
+      await pumpTiles(tester, tiles: false);
+      await open(tester);
+      expect(requests, isNotEmpty);
+      expect(requests.where(isSmall), isEmpty);
+    });
+
+    for (final (String name, Object error) in <(String, Object)>[
+      ('5xx', const HttpExceptionWithStatus(503, 'x')),
+      ('no network', Exception('offline')),
+    ]) {
+      testWidgets('original fails ($name): the small picture stays', (
+        tester,
+      ) async {
+        originalAnswer = (_) => Stream<FileResponse>.error(error);
+        await pumpTiles(tester);
+        await open(tester);
+        expect(painted(tester, pageOf(one)), isTrue);
+        expect(brokenOn(one), findsNothing);
+      });
+    }
+
+    for (final int status in <int>[404, 410]) {
+      testWidgets('original $status: placeholder, also when reopened', (
+        tester,
+      ) async {
+        originalAnswer = (_) =>
+            Stream<FileResponse>.error(HttpExceptionWithStatus(status, 'gone'));
+        await pumpTiles(tester);
+        await open(tester);
+        expect(brokenOn(one), findsOneWidget);
+        expect(painted(tester, pageOf(one)), isFalse);
+
+        await tester.tap(find.byKey(PortfolioPhotoViewer.closeKey));
+        await tester.pumpAndSettle();
+        await open(tester);
+        expect(brokenOn(one), findsOneWidget);
+        expect(painted(tester, pageOf(one)), isFalse);
+        expect(debugPaintedSmallCopy(one.url), isNull);
+        expect(debugIsGonePhoto(one.url), isTrue);
+      });
+    }
+
+    testWidgets('a 404 for a note photo remembers nothing', (tester) async {
+      const PortfolioPhoto note = PortfolioPhoto(
+        id: 'n1',
+        url: 'https://media.test/notes/n1.png',
+        cacheKey: 'client-note-photo:n1',
+      );
+      originalAnswer = (_) => Stream<FileResponse>.error(
+        const HttpExceptionWithStatus(404, 'gone'),
+      );
+      await _pumpHost(tester, photos: const <PortfolioPhoto>[note]);
+      await pumpUntilReal(
+        tester,
+        () => brokenOn(note).evaluate().isNotEmpty,
+        name: 'note placeholder',
+      );
+      expect(debugIsGonePhoto(note.url), isFalse);
+    });
+
+    testWidgets('close and logout leave nothing behind', (tester) async {
+      await pumpTiles(tester);
+      await open(tester);
+      await tester.tap(find.byKey(PortfolioPhotoViewer.closeKey));
+      await tester.pumpAndSettle();
+      expect(_viewer, findsNothing);
+      expect(debugPaintedSmallCopy(one.url), isNotNull);
+      purgeBeauticaDecodedImages();
+      expect(debugPaintedSmallCopy(one.url), isNull);
+      expect(debugPaintedSmallCopy(two.url), isNull);
     });
   });
 }

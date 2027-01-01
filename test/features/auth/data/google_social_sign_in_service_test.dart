@@ -6,6 +6,7 @@ import 'dart:math' show Random;
 import 'package:beautica_mobile/features/auth/data/google_sign_in_adapter.dart';
 import 'package:beautica_mobile/features/auth/data/social_sign_in_service.dart';
 import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeAdapter implements GoogleSignInAdapter {
@@ -77,29 +78,9 @@ void main() {
   late GoogleSocialSignInService service;
 
   setUp(() {
+    GoogleSocialSignInService.debugResetReports();
     adapter = _FakeAdapter();
     service = _service(adapter);
-  });
-
-  test('[10] (DEVELOPER_ERROR) twice: failed twice, ONE report', () async {
-    GoogleSocialSignInService.debugResetDeveloperErrorReport();
-    final List<String> reports = <String>[];
-    final GoogleSocialSignInService reporting = GoogleSocialSignInService(
-      adapter: adapter,
-      serverClientId: 'web-client.apps.googleusercontent.com',
-      random: Random(42),
-      report: (String message, Map<String, String> tags) async =>
-          reports.add('$message ${tags.keys.join(',')}'),
-    );
-    adapter.authenticateError = const GoogleAdapterException(
-      GoogleAdapterErrorCode.unknownError,
-      detail: '[10] dismissed',
-    );
-
-    expect(await reporting.authenticate(), isA<SocialSignInFailed>());
-    expect(await reporting.authenticate(), isA<SocialSignInFailed>());
-
-    expect(reports, <String>['$kGoogleDeveloperErrorEvent provider,code']);
   });
 
   group('initialize', () {
@@ -262,7 +243,8 @@ void main() {
       expect(c.toString(), isNot(contains(adapter.nonces.single!)));
     });
 
-    test('source pin: the Google service never logs the nonce', () {
+    test('source pin: the Google service never logs the nonce or the plugin '
+        'text', () {
       final String src = File(
         'lib/features/auth/data/social_sign_in_service.dart',
       ).readAsStringSync();
@@ -280,6 +262,9 @@ void main() {
       expect(logs, isNotEmpty, reason: 'the slice must hold the log calls');
       for (final String call in logs) {
         expect(call.toLowerCase(), isNot(contains('nonce')));
+        expect(call, isNot(contains('detail')));
+        // `_classify` copies the plugin text into these locals.
+        expect(call, isNot(matches(RegExp(r'\b(text|words|match)\b'))));
       }
     });
 
@@ -333,32 +318,6 @@ void main() {
       expect(await service.authenticate(), isA<SocialSignInUnavailable>());
     });
 
-    for (final String detail in <String>[
-      '[16] reauth failed',
-      'error 28444',
-      'user cancelled the request',
-    ]) {
-      test('unknownError with Credential Manager cancel detail "$detail" '
-          '-> cancelled', () async {
-        adapter.authenticateError = GoogleAdapterException(
-          GoogleAdapterErrorCode.unknownError,
-          detail: detail,
-        );
-        expect(await service.authenticate(), isA<SocialSignInCancelled>());
-      });
-    }
-
-    test('unknownError with another detail -> failed(unknownError)', () async {
-      adapter.authenticateError = const GoogleAdapterException(
-        GoogleAdapterErrorCode.unknownError,
-        detail: '[7] network',
-      );
-      final SocialAuthAttempt r = await service.authenticate();
-
-      expect(r, isA<SocialSignInFailed>());
-      expect((r as SocialSignInFailed).code, 'unknownError');
-    });
-
     for (final GoogleAdapterErrorCode code in <GoogleAdapterErrorCode>[
       GoogleAdapterErrorCode.interrupted,
       GoogleAdapterErrorCode.clientConfigurationError,
@@ -383,6 +342,228 @@ void main() {
 
       expect(r, isA<SocialSignInFailed>());
       expect((r as SocialSignInFailed).code, isNot(contains('exploded')));
+    });
+  });
+
+  group('dismissal or refusal (M698)', () {
+    late List<(String, Map<String, String>)> reports;
+    late GoogleSocialSignInService reporting;
+
+    setUp(() {
+      reports = <(String, Map<String, String>)>[];
+      reporting = GoogleSocialSignInService(
+        adapter: adapter,
+        serverClientId: 'web-client.apps.googleusercontent.com',
+        random: Random(42),
+        report: (String message, Map<String, String> tags) async =>
+            reports.add((message, tags)),
+      );
+    });
+
+    Future<SocialAuthAttempt> run(
+      String detail, {
+      GoogleAdapterErrorCode code = GoogleAdapterErrorCode.canceled,
+    }) {
+      adapter.authenticateError = GoogleAdapterException(code, detail: detail);
+      return reporting.authenticate();
+    }
+
+    void expectFailed(SocialAuthAttempt r, String code) {
+      expect(r, isA<SocialSignInFailed>());
+      expect((r as SocialSignInFailed).code, code);
+    }
+
+    void expectReport(String message, String code) {
+      expect(reports, hasLength(1));
+      expect(reports.single.$1, message);
+      expect(reports.single.$2, <String, String>{
+        'provider': 'google',
+        'code': code,
+      });
+    }
+
+    for (final String detail in <String>[
+      '',
+      ' ',
+      'activity is cancelled by the user. ',
+      'User cancelled the selector',
+      '[16] Cancelled by user.',
+      'Sign in canceled by user.',
+      '16: ',
+      '[16]',
+    ]) {
+      test('canceled "$detail" -> silent, no event', () async {
+        expect(await run(detail), isA<SocialSignInCancelled>());
+        expect(reports, isEmpty);
+      });
+    }
+
+    for (final (String detail, String status) in <(String, String)>[
+      ('[16] Account reauth failed.', '16'),
+      ('16: Account reauth failed.', '16'),
+      (
+        'During get sign-in intent, failure response from one tap: '
+            '16: Account reauth failed.',
+        '16',
+      ),
+      ('No credential available: [16] x', '16'),
+      (
+        '16: Caller has been temporarily blocked due to too many canceled '
+            'sign-in prompts.',
+        '16',
+      ),
+      ('[28444]', '28444'),
+      ('[28444] Developer console is not set up correctly.', '28444'),
+      ('[7] network', '7'),
+      ('[12345] x', '12345'),
+      ('[123456] x', 'none'),
+      ('[380501112233] x', 'none'),
+      ('[-1] x', 'none'),
+      ('[16 x', 'none'),
+      ('Something Google never said before', 'none'),
+      // The status counts only at the head, behind a known prefix (D6).
+      ('Account reauth failed [16]', 'none'),
+      ('Some other prefix: [10] x', 'none'),
+    ]) {
+      test('canceled "$detail" -> refused, code $status', () async {
+        expectFailed(await run(detail), 'refused');
+        expectReport(kGoogleSignInRefusedEvent, status);
+      });
+    }
+
+    for (final GoogleAdapterErrorCode code in <GoogleAdapterErrorCode>[
+      GoogleAdapterErrorCode.canceled,
+      GoogleAdapterErrorCode.unknownError,
+    ]) {
+      for (final String detail in <String>['[10] x', '10: x']) {
+        test('${code.name} "$detail" -> developerError only', () async {
+          expectFailed(await run(detail, code: code), 'developerError');
+          expectReport(kGoogleDeveloperErrorEvent, '10');
+        });
+      }
+    }
+
+    for (final (String detail, String status) in <(String, String)>[
+      ('[16] reauth failed', '16'),
+      ('[28444] x', '28444'),
+    ]) {
+      test('unknownError "$detail" -> refused, code $status', () async {
+        expectFailed(
+          await run(detail, code: GoogleAdapterErrorCode.unknownError),
+          'refused',
+        );
+        expectReport(kGoogleSignInRefusedEvent, status);
+      });
+    }
+
+    test('unknownError "user cancelled the request" -> silent', () async {
+      expect(
+        await run(
+          'user cancelled the request',
+          code: GoogleAdapterErrorCode.unknownError,
+        ),
+        isA<SocialSignInCancelled>(),
+      );
+      expect(reports, isEmpty);
+    });
+
+    for (final String detail in <String>['[16]', '16: ']) {
+      test('unknownError "$detail" -> silent, no event', () async {
+        expect(
+          await run(detail, code: GoogleAdapterErrorCode.unknownError),
+          isA<SocialSignInCancelled>(),
+        );
+        expect(reports, isEmpty);
+      });
+    }
+
+    for (final String detail in <String>[
+      'error 28444',
+      'PlatformException at StreamSubscription.cancelOnError (x.dart:1)',
+      '[7] network',
+      ' ',
+    ]) {
+      test(
+        'unknownError "$detail" -> failed(unknownError), no event',
+        () async {
+          expectFailed(
+            await run(detail, code: GoogleAdapterErrorCode.unknownError),
+            'unknownError',
+          );
+          expect(reports, isEmpty);
+        },
+      );
+    }
+
+    test('iOS: a canceled refusal text stays silent, no event', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      expect(
+        await run('[16] Account reauth failed.'),
+        isA<SocialSignInCancelled>(),
+      );
+      expect(reports, isEmpty);
+    });
+
+    test('iOS: unknownError with a sentence -> failed(unknownError)', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+      expectFailed(
+        await run(
+          'The operation could not be completed.',
+          code: GoogleAdapterErrorCode.unknownError,
+        ),
+        'unknownError',
+      );
+      expect(reports, isEmpty);
+    });
+
+    test('two refusals -> one event; a dismissal -> none', () async {
+      await run('User cancelled the selector');
+      expect(reports, isEmpty);
+
+      await run('[16] Account reauth failed.');
+      await run('[16] Account reauth failed.');
+
+      expectReport(kGoogleSignInRefusedEvent, '16');
+    });
+
+    test('once per process: a second service instance sends nothing', () async {
+      await run('[16] Account reauth failed.');
+      await GoogleSocialSignInService(
+        adapter: adapter,
+        serverClientId: 'web-client.apps.googleusercontent.com',
+        report: (String message, Map<String, String> tags) async =>
+            reports.add((message, tags)),
+      ).authenticate();
+
+      expectReport(kGoogleSignInRefusedEvent, '16');
+    });
+
+    test('status 10, then 16, then both again: each message once', () async {
+      await run('[10] x');
+      await run('[16] Account reauth failed.');
+      await run('[10] x');
+      await run('[16] Account reauth failed.');
+
+      expect(
+        <String>[for (final (String, Map<String, String>) r in reports) r.$1],
+        <String>[kGoogleDeveloperErrorEvent, kGoogleSignInRefusedEvent],
+      );
+    });
+
+    test('no plugin text leaves the service', () async {
+      const String email = 'olena@example.com';
+      const String jwt = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln';
+
+      expectFailed(await run('[16] $email $jwt'), 'refused');
+
+      final String sent =
+          '${reports.single.$1} ${reports.single.$2.values.join(' ')}';
+      expect(sent, isNot(contains(email)));
+      expect(sent, isNot(contains(jwt)));
     });
   });
 

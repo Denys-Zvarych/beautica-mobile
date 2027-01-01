@@ -5,7 +5,7 @@
 // into the real Riverpod + go_router structure, mapping the preview's standalone
 // tokens to the in-app VelvetTouch design system.
 //
-// Layout (scrollable body + sticky CTA):
+// Layout (scrollable body + CTA floating over it, [FloatingFooter]):
 //   1. Top bar — shared [ClientTopBar] (wordmark · bell · burger). Branch root,
 //      so no back button.
 //   2. Pill search field — «Пошук майстра або послуги». LIVE end-to-end: the
@@ -14,23 +14,22 @@
 //      `/search/salons`. (An older comment here claimed the field was "inert
 //      backend-side in v1" — that was never true of the shipped backend and is
 //      corrected.) A term of 1–2 characters is below the backend minimum: it is
-//      never applied, it CLEARS any previously applied query, the field goes
-//      into its red error state, and «Показати майстрів» is disabled until the
-//      term is completed or the box is emptied.
+//      never applied and it CLEARS any previously applied query. Suggestions
+//      show from the first letter; the red error comes only when a search is
+//      tried («Показати майстрів» or the keyboard's search key).
 //      Salon-employed masters are deliberately NOT name-searchable — search
 //      covers independent masters + salons — so the field never promises them.
-//   3. «Місто» — recessed select row → opens the existing locality picker
-//      (Phase 346: one «Населений пункт» autocomplete, not an oblast → city
-//      cascade) and writes the chosen settlement onto SearchFilters.
+//   3. Place row (phase 785) — the «Населений пункт» autocomplete as a pill,
+//      beside it «Район» where the settlement has districts.
 //   4. «Категорія» — a horizontal rail of ALL approved categories
 //      ([CategoryRailTile]), each tile sized to its label so the full name
 //      shows. Populated from the live
-//      `approvedCategoriesProvider`; single-select. Tapping a category reveals
-//      its bookable SERVICES as chips in a recessed [ServiceChipDrawer] below
-//      (multi-select, second level — Variant A «Рейка + послуги»).
-//   5. «Вартість послуги» — single-thumb price slider with a live «до N ₴»
-//      readout (collapses to «будь-яка» at the ceiling).
-//   6. Sticky «Показати майстрів» CTA → pushes /search/results with the
+//      `approvedCategoriesProvider`; single-select. With a category chosen one
+//      row below names its chosen services and opens the services sheet
+//      (multi-select, second level).
+//   5. «Вартість послуги» — price range slider with a live readout and the two
+//      «Від» / «До» fields.
+//   6. Floating «Показати майстрів» CTA → pushes /search/results with the
 //      assembled [SearchFilters] in `extra`.
 //
 // The screen assembles [SearchFilters] only; it never calls the search
@@ -39,6 +38,7 @@
 // backend data (city / category names) and numeric prices.
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:beautica_mobile/core/navigation/single_flight.dart';
@@ -51,6 +51,7 @@ import '../../../core/widgets/neumorphic.dart';
 import '../../../l10n/app_localizations.dart';
 import '../../../routing/route_names.dart';
 import '../../location/domain/city_district.dart';
+import '../../location/domain/settlement.dart';
 import '../../location/presentation/saved_settlement_label.dart';
 import '../../location/presentation/widgets/locality_picker_sheet.dart';
 import '../../location/presentation/widgets/settlement_locality_field.dart';
@@ -65,10 +66,16 @@ import '../domain/search_suggestion.dart';
 import 'search_suggestions_provider.dart';
 import 'state/search_filters_controller.dart';
 import 'widgets/category_rail.dart';
+import 'widgets/locality_tap_row.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
+import 'package:beautica_mobile/shared/widgets/bottom_inset_spacer.dart';
+import 'package:beautica_mobile/shared/widgets/edge_fade.dart';
+import 'package:beautica_mobile/shared/widgets/floating_footer.dart';
 import 'package:beautica_mobile/shared/widgets/search_query_field.dart';
 import 'widgets/search_suggestion_list.dart';
-import 'widgets/service_chip_drawer.dart';
+import 'widgets/service_chip.dart';
 import 'widgets/service_type_tile.dart';
+import 'widgets/services_sheet.dart';
 import 'widgets/staggered_reveal.dart';
 
 /// The CLIENT Пошук (Search) filters screen — branch index 2.
@@ -81,6 +88,11 @@ class ClientSearchScreen extends ConsumerStatefulWidget {
 
 class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
   final TextEditingController _searchController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
+
+  /// Phase 778 D4 — true from the moment a search is tried with a too short text
+  /// until the text changes. Gates the field's error.
+  final ValueNotifier<bool> _shortTried = ValueNotifier<bool>(false);
 
   @override
   void initState() {
@@ -112,6 +124,8 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
   @override
   void dispose() {
     _searchController.dispose();
+    _scrollController.dispose();
+    _shortTried.dispose();
     super.dispose();
   }
 
@@ -124,7 +138,7 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
   ///
   /// `selectSettlement` clears any stale district; `cityHasDistricts` is
   /// re-established from the same [districtsOf] read the address screens use,
-  /// so the District row below gates on the settlement the user just picked.
+  /// so the District pill gates on the settlement the user just picked.
   void _onSettlement(String settlementId, String label) {
     final filtersCtrl = ref.read(searchFiltersControllerProvider.notifier);
     filtersCtrl.selectSettlement(cityId: settlementId);
@@ -187,6 +201,7 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
   /// its content matches the now-cleared [SearchFilters.query].
   void _clearFilters() {
     ref.read(searchFiltersControllerProvider.notifier).clearFilters();
+    _shortTried.value = false;
     _searchController.clear();
   }
 
@@ -195,14 +210,36 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
   /// suggestion tap is indistinguishable, results-wise, from typing the label
   /// and pressing «Показати майстрів».
   void _onPickSuggestion(SearchSuggestion suggestion) {
-    FocusScope.of(context).unfocus();
     ref
         .read(searchFiltersControllerProvider.notifier)
         .applySuggestion(suggestion);
     _onShowMasters();
   }
 
+  /// «Показати майстрів». A 1–2 letter text is not searched (the backend would
+  /// not honour it): the message appears under the field instead (D3).
+  void _onTapShowMasters() {
+    if (isBelowSearchMinimum(ref.read(searchQueryDraftControllerProvider))) {
+      _shortTried.value = true;
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          0,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOutCubic,
+        );
+      }
+      return;
+    }
+    _onShowMasters();
+  }
+
+  void _onSubmitQuery(String value) {
+    if (isBelowSearchMinimum(value)) _shortTried.value = true;
+  }
+
   void _onShowMasters() {
+    // D9: the keyboard must not come back with this page.
+    FocusManager.instance.primaryFocus?.unfocus();
     // Fold the second-level service selection (held in the sibling
     // [SearchServiceSelectionController]) into the wire-facing filter set at
     // push time. The base controller never stores the slugs itself — they are
@@ -218,6 +255,13 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
       serviceTypeSlugs: serviceTypeSlugs,
     );
     context.pushOnce(RouteNames.clientSearchResults, extra: filters);
+  }
+
+  /// The field's cross: empties the text only, searches nothing (782 D2).
+  void _onClearQuery() {
+    _shortTried.value = false;
+    _searchController.clear();
+    ref.read(searchFiltersControllerProvider.notifier).setQuery('');
   }
 
   /// Mirrors a draft change made while this screen is covered back into its
@@ -236,6 +280,7 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
   /// caret (a trailing-space edit trims to the same term and is left alone).
   void _syncQueryField(String draft) {
     if (_searchController.text.trim() == draft) return;
+    _shortTried.value = false;
     _searchController.text = draft;
   }
 
@@ -256,54 +301,105 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
       backgroundColor: BrandColors.base,
       // Top bar (wordmark · bell — Пошук omits the burger) AND bottom nav are
       // hosted by ClientShell — this screen is just the body. The shell owns
-      // the single SafeArea(top), so the body must NOT re-wrap one; only the
-      // sticky CTA keeps its own SafeArea(top:false) bottom inset.
+      // the single SafeArea(top), so the body must NOT re-wrap one; the
+      // bottom inset is [FloatingFooter]'s.
       body: RepaintBoundary(
-        child: Column(
-          children: <Widget>[
-            Expanded(
-              child: _SearchFiltersBody(
-                l10n: l10n,
-                searchController: _searchController,
-                onSettlement: _onSettlement,
-                onClearSettlement: _clearSettlement,
-                onPickDistrict: _pickDistrict,
-                onClearDistrict: _clearDistrict,
-                onPickSuggestion: _onPickSuggestion,
-              ),
+        // Phase 784 — the list runs behind the button and the nav pill.
+        child: FloatingFooter(
+          footer: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              VelvetSpacing.lg,
+              VelvetSpacing.sm,
+              VelvetSpacing.lg,
+              VelvetSpacing.md,
             ),
-            // Sticky CTA pinned below the scrollable body. It self-watches only
-            // the locality-id slice (see [_ShowMastersCta]) so an oblast/city
-            // change rebuilds the button alone — never the body's staggered
-            // reveal + ListView above it.
-            SafeArea(
-              top: false,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  VelvetSpacing.lg,
-                  VelvetSpacing.sm,
-                  VelvetSpacing.lg,
-                  VelvetSpacing.md,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    // Quiet, low-emphasis reset — ranked clearly BELOW the
-                    // primary CTA (a muted right-aligned text link, not a
-                    // competing raised button). Self-renders only when a
-                    // clearable filter is active.
-                    _ClearFiltersButton(
-                      label: l10n.searchClearFilters,
-                      onClear: _clearFilters,
-                    ),
-                    _ShowMastersCta(
-                      label: l10n.searchCtaShowMasters,
-                      onShowMasters: _onShowMasters,
-                    ),
-                  ],
-                ),
-              ),
+            child: NeumorphicButton(
+              key: const Key('search_show_masters_cta'),
+              label: l10n.searchCtaShowMasters,
+              icon: Icons.search_rounded,
+              onPressed: _onTapShowMasters,
+            ),
+          ),
+          child: _SoftEdges(
+            child: _SearchFiltersBody(
+              l10n: l10n,
+              scrollController: _scrollController,
+              errorGate: _shortTried,
+              onSubmitQuery: _onSubmitQuery,
+              onClearQuery: _onClearQuery,
+              searchController: _searchController,
+              onSettlement: _onSettlement,
+              onClearSettlement: _clearSettlement,
+              onPickDistrict: _pickDistrict,
+              onClearDistrict: _clearDistrict,
+              onPickSuggestion: _onPickSuggestion,
+              onClearFilters: _clearFilters,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Soft top edge (phase 778 D5; no bottom edge since phase 784, the content
+// shows behind the button).
+// ---------------------------------------------------------------------------
+
+/// An [EdgeFade] on the top of the page's list, visible only while there is
+/// more above. Driven by a notifier: scrolling rebuilds the fade, never the
+/// page.
+class _SoftEdges extends StatefulWidget {
+  const _SoftEdges({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_SoftEdges> createState() => _SoftEdgesState();
+}
+
+class _SoftEdgesState extends State<_SoftEdges> {
+  final ValueNotifier<bool> _moreAbove = ValueNotifier<bool>(false);
+
+  @override
+  void dispose() {
+    _moreAbove.dispose();
+    super.dispose();
+  }
+
+  /// Depth 0 only: the category and service rows scroll too.
+  bool _sync(ScrollMetrics metrics, int depth) {
+    if (depth != 0) return false;
+    final bool next = metrics.extentBefore > 1;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      // Reported from layout: the fade cannot rebuild in this frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _moreAbove.value = next;
+      });
+    } else {
+      _moreAbove.value = next;
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Metrics changes (keyboard, new suggestions) come without a scroll.
+    return NotificationListener<ScrollMetricsNotification>(
+      onNotification: (ScrollMetricsNotification n) =>
+          _sync(n.metrics, n.depth),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (ScrollNotification n) => _sync(n.metrics, n.depth),
+        child: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            widget.child,
+            ValueListenableBuilder<bool>(
+              valueListenable: _moreAbove,
+              builder: (BuildContext context, bool more, _) =>
+                  EdgeFade(alignment: Alignment.topCenter, visible: more),
             ),
           ],
         ),
@@ -313,61 +409,13 @@ class _ClientSearchScreenState extends ConsumerState<ClientSearchScreen> {
 }
 
 // ---------------------------------------------------------------------------
-// Sticky «Показати майстрів» CTA.
-//
-// Self-watches ONLY the query draft, so a keystroke rebuilds just this button —
-// never the body's staggered reveal + ListView. A price drag / category tap
-// touches it and so never rebuilds the CTA either.
-//
-// Phase 346 — the «region chosen without a city» gate is GONE with the region
-// step. It existed because an oblast alone was not a searchable scope: the
-// cascade let a user commit a region and stop there, which sent no location
-// filter at all and silently returned providers from every city (the «phantom
-// filter» bug). A flat settlement autocomplete cannot reach that state — there
-// is no half-chosen locality to be in. An unset settlement is, and always was,
-// a legitimate nationwide search.
-// ---------------------------------------------------------------------------
-
-class _ShowMastersCta extends ConsumerWidget {
-  const _ShowMastersCta({required this.label, required this.onShowMasters});
-
-  final String label;
-  final VoidCallback onShowMasters;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // "Finish the word" guard: a 1–2 character term is below what the backend
-    // honours, so it is never promoted onto SearchFilters.query. Letting the CTA
-    // fire anyway pushed a search for whatever was applied BEFORE — the user
-    // reached results for a term they had already edited away. Watching the
-    // draft (not the applied query) is the whole point: the below-minimum term
-    // exists nowhere else. An EMPTY box is not blocked — a filters-only search
-    // is legitimate.
-    final bool queryTooShort = ref.watch(
-      searchQueryDraftControllerProvider.select(isBelowSearchMinimum),
-    );
-
-    return NeumorphicButton(
-      key: const Key('search_show_masters_cta'),
-      label: label,
-      icon: Icons.search_rounded,
-      // Disabled while the search box holds a below-minimum term — the
-      // NeumorphicButton renders its built-in disabled chrome when onPressed
-      // is null.
-      onPressed: queryTooShort ? null : onShowMasters,
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
 // «Скинути фільтри» — quiet secondary reset link.
 //
-// Sits directly above the primary CTA and reads as a subordinate action: a
-// muted, right-aligned text link (small leading refresh glyph), NOT a second
-// raised button competing with «Показати майстрів».
+// The last row of the list (phase 785 D12): a muted, right-aligned small pill
+// (leading refresh glyph), far quieter than «Показати майстрів».
 //
 // Self-renders only when at least one CLEARABLE (non-location) filter is active
-// — query, category, per-service selection, or a price bound. A location-only
+// — query, category, per-service selection, a price bound or a rating floor. A location-only
 // state (the profile prefill with nothing else picked) never surfaces it, since
 // clearing would be a no-op there AND clearing must never wipe the prefilled
 // location. Watches only the narrow clearable slice + the sibling per-service
@@ -382,20 +430,43 @@ class _ClearFiltersButton extends ConsumerWidget {
 
   static final ButtonStyle _clearStyle = TextButton.styleFrom(
     foregroundColor: BrandColors.muted,
+    backgroundColor: BrandColors.base,
+    shape: const StadiumBorder(),
     textStyle: VelvetText.discClearButton,
     padding: const EdgeInsets.symmetric(
-      horizontal: VelvetSpacing.sm,
+      horizontal: VelvetSpacing.sm + VelvetSpacing.xs,
       vertical: VelvetSpacing.xs,
     ),
+    backgroundBuilder: _raised,
   );
+
+  /// The raised face. Not [Ink], which clips the shadow to the button's box;
+  /// the opaque face hides the splash, so a press tints it instead.
+  static Widget _raised(
+    BuildContext context,
+    Set<WidgetState> states,
+    Widget? child,
+  ) => DecoratedBox(
+    decoration: ShapeDecoration(
+      color: states.contains(WidgetState.pressed)
+          ? Color.alphaBlend(_pressedTint, BrandColors.base)
+          : BrandColors.base,
+      shape: const StadiumBorder(),
+      shadows: VelvetShadows.extrudedSmall,
+    ),
+    child: child,
+  );
+
+  static final Color _pressedTint = BrandColors.muted.withValues(alpha: 0.12);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final ({bool hasCategory, bool hasPrice}) f = ref.watch(
+    final ({bool hasCategory, bool hasPrice, bool hasRating}) f = ref.watch(
       searchFiltersControllerProvider.select(
         (SearchFilters s) => (
           hasCategory: s.categoryKey != null,
           hasPrice: s.minPrice != null || s.maxPrice != null,
+          hasRating: s.minRating != null,
         ),
       ),
     );
@@ -411,20 +482,19 @@ class _ClearFiltersButton extends ConsumerWidget {
       ),
     );
     final bool anyActive =
-        hasQuery || f.hasCategory || f.hasPrice || hasServices;
+        hasQuery || f.hasCategory || f.hasPrice || f.hasRating || hasServices;
     if (!anyActive) return const SizedBox.shrink();
 
     return Align(
       alignment: Alignment.centerRight,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: VelvetSpacing.xs),
-        child: TextButton.icon(
-          key: const Key('search_clear_filters'),
-          onPressed: onClear,
-          icon: const Icon(Icons.refresh_rounded, size: 16),
-          label: Text(label),
-          style: _clearStyle,
-        ),
+      child: TextButton.icon(
+        key: const Key('search_clear_filters'),
+        onPressed: onClear,
+        icon: const Icon(Icons.refresh_rounded, size: 16),
+        label: Text(label),
+        style: _clearStyle,
+        // A backgroundBuilder clips by default, which would cut the shadow.
+        clipBehavior: Clip.none,
       ),
     );
   }
@@ -437,28 +507,38 @@ class _ClearFiltersButton extends ConsumerWidget {
 class _SearchFiltersBody extends ConsumerWidget {
   const _SearchFiltersBody({
     required this.l10n,
+    required this.scrollController,
+    required this.errorGate,
+    required this.onSubmitQuery,
+    required this.onClearQuery,
     required this.searchController,
     required this.onSettlement,
     required this.onClearSettlement,
     required this.onPickDistrict,
     required this.onClearDistrict,
     required this.onPickSuggestion,
+    required this.onClearFilters,
   });
 
   final AppLocalizations l10n;
+  final ScrollController scrollController;
+  final ValueNotifier<bool> errorGate;
+  final ValueChanged<String> onSubmitQuery;
+  final VoidCallback onClearQuery;
   final TextEditingController searchController;
   final void Function(String settlementId, String label) onSettlement;
   final VoidCallback onClearSettlement;
   final VoidCallback onPickDistrict;
   final VoidCallback onClearDistrict;
   final ValueChanged<SearchSuggestion> onPickSuggestion;
+  final VoidCallback onClearFilters;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // No broad watch here: the body shell never needs to rebuild on a filter
     // change. Each section below self-watches only the slice it renders, so a
     // slider drag rebuilds just [_PriceSection], a category tap rebuilds just
-    // [_CategorySection], and a city pick rebuilds just [_CitySelectRow].
+    // [_CategorySection], and a city pick rebuilds just [_LocationSection].
     //
     // Variant A («Рейка + послуги») staggered fade-up entrance: the surface
     // assembles itself on mount rather than snapping in flat. Each [reveal]
@@ -466,11 +546,12 @@ class _SearchFiltersBody extends ConsumerWidget {
     return SearchStaggeredReveal(
       builder: (BuildContext context, SearchRevealFn reveal) {
         return ListView(
+          controller: scrollController,
           padding: const EdgeInsets.fromLTRB(
             VelvetSpacing.lg,
             VelvetSpacing.sm,
             VelvetSpacing.lg,
-            VelvetSpacing.xl,
+            0,
           ),
           children: <Widget>[
             // ── Pill search field ──────────────────────────────────────────
@@ -479,16 +560,21 @@ class _SearchFiltersBody extends ConsumerWidget {
               end: 0.4,
               // No debounce: this screen never fetches — it only writes the
               // applied query onto the keepAlive controller, and nothing reads
-              // it until «Показати майстрів» is tapped. This is the app's ONLY
-              // free-text search input; the results screen has no field, so a
-              // keystroke can never cost a request.
+              // it until «Показати майстрів» is tapped, so a keystroke here
+              // can never cost a request.
               child: SearchQueryField(
                 controller: searchController,
                 hintText: l10n.searchFieldHint,
                 minLengthError: l10n.searchQueryMinLengthError,
-                onChanged: (String value) => ref
-                    .read(searchFiltersControllerProvider.notifier)
-                    .setQuery(value),
+                errorGate: errorGate,
+                onSubmitted: onSubmitQuery,
+                onClear: onClearQuery,
+                onChanged: (String value) {
+                  errorGate.value = false;
+                  ref
+                      .read(searchFiltersControllerProvider.notifier)
+                      .setQuery(value);
+                },
               ),
             ),
             // ── Suggestion list — inline, directly below the search field ──
@@ -496,9 +582,9 @@ class _SearchFiltersBody extends ConsumerWidget {
             // no draft or no match, so the gap below collapses exactly as it
             // did before this section existed.
             _SuggestionSection(onPick: onPickSuggestion),
-            const SizedBox(height: VelvetSpacing.lg),
+            const SizedBox(height: VelvetSpacing.sm),
 
-            // ── Локація — three discrete fields (Регіон → Місто → Район) ────
+            // ── Place row: «Населений пункт», beside it «Район» ─────────────
             reveal(
               start: 0.1,
               end: 0.5,
@@ -509,14 +595,25 @@ class _SearchFiltersBody extends ConsumerWidget {
                 onClearDistrict: onClearDistrict,
               ),
             ),
-            const SizedBox(height: VelvetSpacing.lg),
+            const SizedBox(height: VelvetSpacing.md),
 
-            // ── Категорія (rail) + Послуги (drawer) — Variant A ─────────────
+            // ── Категорія (rail) + Послуги (one row) ───────────────────────
             _CategorySection(reveal: reveal),
-            const SizedBox(height: VelvetSpacing.lg),
+            const SizedBox(height: VelvetSpacing.sm),
 
             // ── Вартість послуги ────────────────────────────────────────────
             const _PriceSection(),
+            const SizedBox(height: VelvetSpacing.sm + VelvetSpacing.xs),
+
+            // ── Рейтинг (phase 767) ────────────────────────────────────────
+            const _RatingSection(),
+            // In the list, not over it: nothing ever covers the rating.
+            _ClearFiltersButton(
+              label: l10n.searchClearFilters,
+              onClear: onClearFilters,
+            ),
+            // Clear of the button and the nav pill the list runs behind.
+            const BottomInsetSpacer(),
           ],
         );
       },
@@ -567,17 +664,22 @@ class _SectionLabel extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Локація — three discrete, independently-tappable fields.
+// Place row (phase 785) — «Населений пункт» and «Район» as two pills.
 //
-// Region → City → District is a gated funnel: City is disabled until a Region is
-// chosen, District (optional) until a City that subdivides is chosen. Each field
-// shows its current selection or a placeholder, with an inline clear («×») when
-// set (else a chevron), and a quiet helper line when disabled. This replaces the
-// old single combined «Місто · Район» row.
-//
-// Watches only the locality label slices, so the section rebuilds on a locality
-// pick but NOT on a price drag or category tap.
+// One pill over the whole width, with the full name, until the settlement has
+// something to say about districts ([districtFieldShown], or one is already
+// chosen); then the place is short («м. Львів») and shares the row with «Район».
+// The place keeps its position in the [Row], so its state survives the change.
 // ---------------------------------------------------------------------------
+
+/// Height of the drawn pill; the tap target is 48 dp.
+const double _pillHeight = 44;
+
+/// Insets of a pill over the whole width, as in the search field.
+const EdgeInsets _widePill = EdgeInsets.only(left: 18, right: 16);
+
+/// Insets of a pill that shares its row.
+const EdgeInsets _sharedPill = EdgeInsets.only(left: 9, right: 7);
 
 class _LocationSection extends ConsumerWidget {
   const _LocationSection({
@@ -595,208 +697,84 @@ class _LocationSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
-    final SearchFilterLabels loc = ref.watch(
-      searchFilterLabelsControllerProvider,
-    );
-
-    final bool hasCity = loc.cityName != null;
-    final String? settlementId = ref.watch(
-      searchFiltersControllerProvider.select((SearchFilters f) => f.cityId),
-    );
-    // Phase 346 — the district row still gates on "does this settlement
-    // subdivide", but the answer no longer rides on `City.hasDistricts` (the
-    // settlement search response carries no such flag). [districtsOf] is the
-    // same read the address screens use, so search and the address forms can
-    // never disagree about whether a settlement has districts.
-    final bool districtAvailable =
-        hasCity && districtsOf(ref, settlementId).isNotEmpty;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        // ── Населений пункт ─────────────────────────────────────────────────
-        // The SHARED autocomplete — the same widget the five address surfaces
-        // render (phase-346 D1/D8). Search is the sixth caller, and it is in
-        // scope precisely so a master who registers in a village is findable:
-        // leaving discovery on the retired cascade would have made that
-        // impossible by construction.
-        SettlementSelectField(
-          key: const Key('search_settlement_field'),
-          fieldKey: const Key('search_city_value'),
-          // A profile-prefilled settlement is composed here, with the same
-          // function every settlement seed uses; any other label (a pick, a
-          // profile-location save) is already composed and is `cityName`.
-          initialLabel:
-              savedSettlementLabel(l10n, loc.citySettlement) ?? loc.cityName,
-          onSelected: onSettlement,
-          onCleared: onClearSettlement,
-        ),
-        const SizedBox(height: VelvetSpacing.md),
-
-        // ── Район (optional) ─────────────────────────────────────────────────
-        _SectionLabel(text: l10n.searchDistrictLabel),
-        const SizedBox(height: VelvetSpacing.sm),
-        _LocalityTapRow(
-          fieldKey: const Key('search_district_value'),
-          icon: Icons.apartment_outlined,
-          value: loc.districtName,
-          placeholder: l10n.searchDistrictPlaceholder,
-          enabled: districtAvailable,
-          // Helper depends on WHY the field is gated: no city yet, vs. a city
-          // that simply has no districts.
-          helperText: districtAvailable
-              ? null
-              : (hasCity
-                    ? l10n.searchDistrictNoneHint
-                    : l10n.searchDistrictDisabledHint),
-          onTap: onPickDistrict,
-          onClear: loc.districtName != null ? onClearDistrict : null,
-        ),
-      ],
-    );
-  }
-}
-
-/// A single labelled locality tap-row: a recessed [NeumorphicInset] with a
-/// leading icon, the selected value (or a placeholder), and a trailing
-/// affordance — an inline clear («×») when [onClear] is non-null, else a
-/// chevron. When [enabled] is false the row is non-tappable, greyed, drops the
-/// trailing glyph, and shows an optional [helperText] beneath.
-class _LocalityTapRow extends StatelessWidget {
-  const _LocalityTapRow({
-    required this.fieldKey,
-    required this.icon,
-    required this.value,
-    required this.placeholder,
-    required this.enabled,
-    required this.onTap,
-    this.onClear,
-    this.helperText,
-  });
-
-  final Key fieldKey;
-  final IconData icon;
-  final String? value;
-  final String placeholder;
-  final bool enabled;
-  final VoidCallback onTap;
-  final VoidCallback? onClear;
-  final String? helperText;
-
-  static final TextStyle _placeholderStyle = VelvetText.input().copyWith(
-    color: BrandColors.placeholder,
-  );
-  static final TextStyle _disabledStyle = VelvetText.input().copyWith(
-    color: BrandColors.faint,
-  );
-  static final TextStyle _helperStyle = VelvetText.discCaptionMuted;
-
-  @override
-  Widget build(BuildContext context) {
-    final bool hasValue = value != null;
-    final String text = value ?? placeholder;
-    final TextStyle textStyle = !enabled
-        ? _disabledStyle
-        : (hasValue ? VelvetText.input() : _placeholderStyle);
-    final Color iconColor = enabled ? BrandColors.muted : BrandColors.faint;
-
-    final Widget row = NeumorphicInset(
-      child: SizedBox(
-        height: VelvetSizes.field,
-        child: Row(
-          children: <Widget>[
-            const SizedBox(width: VelvetSpacing.md),
-            Icon(icon, color: iconColor, size: 20),
-            const SizedBox(width: VelvetSpacing.sm),
-            Expanded(
-              child: Text(
-                text,
-                key: fieldKey,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: textStyle,
-              ),
-            ),
-            _TrailingAffordance(
-              enabled: enabled,
-              onClear: onClear,
-              clearKey: Key('${(fieldKey as ValueKey<String>).value}_clear'),
-            ),
-            const SizedBox(width: VelvetSpacing.md),
-          ],
-        ),
-      ),
-    );
-
-    final Widget field = Semantics(
-      button: enabled,
-      enabled: enabled,
-      label: text,
-      child: GestureDetector(
-        // Swallow taps when disabled so the gated field reads as inert.
-        onTap: enabled ? onTap : null,
-        behavior: HitTestBehavior.opaque,
-        child: row,
-      ),
-    );
-
-    final String? helper = helperText;
-    if (helper == null) return field;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        field,
-        const SizedBox(height: VelvetSpacing.xs),
-        Padding(
-          padding: const EdgeInsets.only(left: 6),
-          child: Text(helper, style: _helperStyle),
-        ),
-      ],
-    );
-  }
-}
-
-/// The trailing glyph of a [_LocalityTapRow]: a tappable clear («×») when a
-/// value is set ([onClear] non-null), a chevron when enabled-but-empty, and
-/// nothing when the row is disabled.
-class _TrailingAffordance extends StatelessWidget {
-  const _TrailingAffordance({
-    required this.enabled,
-    required this.onClear,
-    required this.clearKey,
-  });
-
-  final bool enabled;
-  final VoidCallback? onClear;
-  final Key clearKey;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!enabled) return const SizedBox.shrink();
-    final VoidCallback? clear = onClear;
-    if (clear != null) {
-      return Semantics(
-        button: true,
-        label: MaterialLocalizations.of(context).deleteButtonTooltip,
-        child: GestureDetector(
-          key: clearKey,
-          onTap: clear,
-          behavior: HitTestBehavior.opaque,
-          child: const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-            child: Icon(
-              Icons.close_rounded,
-              color: BrandColors.muted,
-              size: 20,
+    final ({String? city, Settlement? settlement, String? district}) loc = ref
+        .watch(
+          searchFilterLabelsControllerProvider.select(
+            (SearchFilterLabels l) => (
+              city: l.cityName,
+              settlement: l.citySettlement,
+              district: l.districtName,
             ),
           ),
+        );
+    final ({String? cityId, String? districtId}) ids = ref.watch(
+      searchFiltersControllerProvider.select(
+        (SearchFilters f) => (cityId: f.cityId, districtId: f.districtId),
+      ),
+    );
+    final bool listSaysShow = districtFieldShown(ref, ids.cityId);
+    final bool showDistrict =
+        loc.city != null &&
+        (listSaysShow || ids.districtId != null || loc.district != null);
+
+    return Row(
+      children: <Widget>[
+        // 21 : 23 lets both «м. Запоріжжя» and «Шевченківський» fit at 360.
+        Expanded(
+          flex: 21,
+          // The SHARED autocomplete with its search, cache, limits and error
+          // states; only its closed field is this page's pill.
+          child: SettlementSelectField(
+            key: const Key('search_settlement_field'),
+            fieldKey: const Key('search_city_value'),
+            // A profile-prefilled settlement is composed here, with the same
+            // function every settlement seed uses; any other label (a pick, a
+            // profile-location save) is already composed and is `cityName`.
+            initialLabel:
+                savedSettlementLabel(l10n, loc.settlement) ?? loc.city,
+            onSelected: onSettlement,
+            onCleared: onClearSettlement,
+            closedBuilder:
+                (
+                  BuildContext context, {
+                  String? label,
+                  VoidCallback? onOpen,
+                  VoidCallback? onClear,
+                }) => LocalityTapRow(
+                  fieldKey: const Key('search_settlement'),
+                  icon: Icons.place_outlined,
+                  value: label != null && showDistrict
+                      ? shortSettlementLabel(label)
+                      : label,
+                  placeholder: l10n.settlementPlaceholder,
+                  enabled: true,
+                  pillHeight: _pillHeight,
+                  pillLabel: l10n.settlementLabel,
+                  pillEndGap: showDistrict ? LocalityTapRow.pillGap : 0,
+                  pillPadding: showDistrict ? _sharedPill : _widePill,
+                  onTap: onOpen,
+                  onClear: onClear,
+                ),
+          ),
         ),
-      );
-    }
-    return const Icon(
-      Icons.keyboard_arrow_down_rounded,
-      color: BrandColors.textSecondary,
-      size: 24,
+        if (showDistrict)
+          Expanded(
+            flex: 23,
+            child: LocalityTapRow(
+              fieldKey: const Key('search_district_value'),
+              icon: Icons.apartment_outlined,
+              value: loc.district,
+              placeholder: l10n.searchDistrictLabel,
+              enabled: true,
+              pillHeight: _pillHeight,
+              pillLabel: l10n.searchDistrictLabel,
+              pillEndGap: 0,
+              pillPadding: _sharedPill,
+              onTap: onPickDistrict,
+              onClear: loc.district != null ? onClearDistrict : null,
+            ),
+          ),
+      ],
     );
   }
 }
@@ -807,9 +785,8 @@ class _TrailingAffordance extends StatelessWidget {
 // First level: a horizontal rail of ALL approved categories. Each tile sizes to
 // its label, so the full category name shows (short or long) without clipping.
 //
-// Second level: tapping a category reveals its bookable services as selectable
-// chips in a recessed [ServiceChipDrawer], wrapped in an [AnimatedSize] so the
-// drawer slides open/closed (240 ms easeOutCubic) exactly as in the preview.
+// Second level: one row below the rail ([_ServicesRow]), which opens the list of
+// the category's services. An [AnimatedSize] slides it in and out.
 // ---------------------------------------------------------------------------
 
 class _CategorySection extends ConsumerWidget {
@@ -821,7 +798,7 @@ class _CategorySection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
     // Watch only the selected-category slice for the rail highlight — so a
-    // price drag does NOT rebuild the rail or drawer.
+    // price drag does NOT rebuild the rail or the services row.
     final String? selectedKey = ref.watch(
       searchFiltersControllerProvider.select(
         (SearchFilters f) => f.categoryKey,
@@ -829,47 +806,23 @@ class _CategorySection extends ConsumerWidget {
     );
     final categoriesAsync = ref.watch(approvedCategoriesProvider);
 
-    return categoriesAsync.when(
-      loading: () => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          reveal(
-            start: 0.2,
-            end: 0.7,
-            child: _SectionLabel(text: l10n.searchCategoryLabel),
-          ),
-          const SizedBox(height: VelvetSpacing.sm),
+    final Widget title = _SectionLabel(text: l10n.searchCategoryLabel);
+    ServiceCategoryOption? selectedCategory;
+    final Widget rail = categoriesAsync.when(
+      loading: () =>
           reveal(start: 0.25, end: 0.8, child: const _RailSkeleton()),
-        ],
-      ),
-      error: (Object e, _) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          _SectionLabel(text: l10n.searchCategoryLabel),
-          const SizedBox(height: VelvetSpacing.sm),
-          _GridError(
-            message: l10n.searchCategoriesLoadError,
-            onRetry: () => ref.invalidate(approvedCategoriesProvider),
-          ),
-        ],
+      error: (Object e, _) => _GridError(
+        message: l10n.searchCategoriesLoadError,
+        onRetry: () => ref.invalidate(approvedCategoriesProvider),
       ),
       data: (List<ServiceCategoryOption> categories) {
         if (categories.isEmpty) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              _SectionLabel(text: l10n.searchCategoryLabel),
-              const SizedBox(height: VelvetSpacing.sm),
-              _GridEmpty(message: l10n.searchCategoriesEmpty),
-            ],
-          );
+          return _GridEmpty(message: l10n.searchCategoriesEmpty);
         }
 
         // Resolve the selected category once here (this branch already holds
-        // both `selectedKey` and the list) so the drawer slot doesn't re-scan
-        // the list on every rebuild — including each frame of its 240ms
-        // open/close animation.
-        ServiceCategoryOption? selectedCategory;
+        // both `selectedKey` and the list) so the services row doesn't re-scan
+        // the list on every rebuild.
         if (selectedKey != null) {
           for (final ServiceCategoryOption c in categories) {
             if (c.name == selectedKey) {
@@ -879,70 +832,62 @@ class _CategorySection extends ConsumerWidget {
           }
         }
 
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            reveal(
-              start: 0.2,
-              end: 0.7,
-              child: _SectionLabel(text: l10n.searchCategoryLabel),
-            ),
-            const SizedBox(height: VelvetSpacing.sm),
-
-            // Fixed-height rail — scrolls sideways, never grows the page. Shows
-            // EVERY approved category as a clean row of UNIFORM cards (every
-            // tile is a fixed [CategoryRailTile.kTileWidth] ×
-            // [CategoryRailTile.kTileHeight]); 1- and 2-line labels read in
-            // full at identical size. Lazy [ListView.builder] so only the
-            // visible tiles build. Height = tile height + the 4 dp top/bottom
-            // list padding, so the uniform card fills the rail cleanly.
-            reveal(
-              start: 0.25,
-              end: 0.8,
-              child: SizedBox(
-                height: CategoryRailTile.kTileHeight + 8,
-                child: ListView.separated(
-                  key: const Key('search_category_rail'),
-                  scrollDirection: Axis.horizontal,
-                  clipBehavior: Clip.none,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 4,
+        // Fixed-height rail — scrolls sideways, never grows the page. Shows
+        // EVERY approved category as a clean row of UNIFORM cards (every tile
+        // is a fixed [CategoryRailTile.kTileWidth] ×
+        // [CategoryRailTile.kTileHeight]); 1- and 2-line labels read in full at
+        // identical size. Lazy [ListView.builder] so only the visible tiles
+        // build. Height = tile height + the 4 dp top/bottom list padding, so the
+        // uniform card fills the rail cleanly.
+        return reveal(
+          start: 0.25,
+          end: 0.8,
+          child: SizedBox(
+            height: CategoryRailTile.kTileHeight + 8,
+            child: ListView.separated(
+              key: const Key('search_category_rail'),
+              scrollDirection: Axis.horizontal,
+              clipBehavior: Clip.none,
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              itemCount: categories.length,
+              separatorBuilder: (BuildContext _, int index) =>
+                  const SizedBox(width: VelvetSpacing.sm + 2),
+              itemBuilder: (BuildContext context, int index) {
+                final ServiceCategoryOption c = categories[index];
+                return Center(
+                  child: CategoryRailTile(
+                    key: Key('search_service_type_${c.name}'),
+                    icon: serviceTypeIcon(c.name),
+                    iconAsset: categoryIconOrNullFor(
+                      categoryKey: c.name,
+                      categoryName: c.displayName,
+                    ),
+                    iconCategoryKey: c.name,
+                    label: c.displayName,
+                    selected: selectedKey == c.name,
+                    onTap: () => _toggle(ref, c, selectedKey),
                   ),
-                  itemCount: categories.length,
-                  separatorBuilder: (BuildContext _, int index) =>
-                      const SizedBox(width: VelvetSpacing.sm + 2),
-                  itemBuilder: (BuildContext context, int index) {
-                    final ServiceCategoryOption c = categories[index];
-                    return Center(
-                      child: CategoryRailTile(
-                        key: Key('search_service_type_${c.name}'),
-                        icon: serviceTypeIcon(c.name),
-                        iconAsset: categoryIconOrNullFor(
-                          categoryKey: c.name,
-                          categoryName: c.displayName,
-                        ),
-                        iconCategoryKey: c.name,
-                        label: c.displayName,
-                        selected: selectedKey == c.name,
-                        onTap: () => _toggle(ref, c, selectedKey),
-                      ),
-                    );
-                  },
-                ),
-              ),
+                );
+              },
             ),
-
-            // Service drawer (second level). AnimatedSize slides it open/closed.
-            _ServiceDrawerSlot(category: selectedCategory),
-          ],
+          ),
         );
       },
     );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        reveal(start: 0.2, end: 0.7, child: title),
+        const SizedBox(height: VelvetSpacing.xs),
+        rail,
+        _ServicesRow(category: selectedCategory),
+      ],
+    );
   }
 
-  /// Rail tap: toggles the category (tapping the active one collapses the
-  /// drawer), mirroring the filter + label + clearing the service selection.
+  /// Rail tap: toggles the category (tapping the active one removes the
+  /// services row), mirroring the filter + label + clearing the service selection.
   void _toggle(
     WidgetRef ref,
     ServiceCategoryOption category,
@@ -963,66 +908,99 @@ class _CategorySection extends ConsumerWidget {
   }
 }
 
-/// The animated slot beneath the rail that opens the service-chip drawer for
-/// the selected category. Collapsed (zero-height) when nothing is selected.
-class _ServiceDrawerSlot extends ConsumerWidget {
-  const _ServiceDrawerSlot({required this.category});
+/// The animated slot beneath the rail: one pill naming the chosen services of
+/// the selected category, which opens the list of all of them. Only 4 dp of air
+/// while there is no category, or it has no services.
+class _ServicesRow extends ConsumerWidget {
+  const _ServicesRow({required this.category});
 
   /// The already-resolved selected category (resolved once in the parent), or
-  /// `null` when nothing is selected — the drawer collapses to zero height.
+  /// `null` when nothing is selected.
   final ServiceCategoryOption? category;
+
+  static const Widget _collapsed = SizedBox(
+    height: VelvetSpacing.xs,
+    width: double.infinity,
+  );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context);
+    final ServiceCategoryOption? category = this.category;
 
-    Widget content = const SizedBox(width: double.infinity);
-    {
-      final ServiceCategoryOption? category = this.category;
-      if (category != null) {
-        final ServiceCategoryOption resolved = category;
-        final AsyncValue<List<CategoryServiceOption>> servicesAsync = ref.watch(
-          categoryServiceOptionsProvider(resolved.name),
-        );
-        final String drawerLabel = l10n.searchServicesDrawerLabel(
-          resolved.displayName,
-        );
-        content = servicesAsync.when(
-          loading: () => Padding(
-            padding: const EdgeInsets.only(top: VelvetSpacing.lg),
-            child: _ServiceDrawerSkeleton(label: drawerLabel),
+    Widget content = _collapsed;
+    if (category != null) {
+      final AsyncValue<List<CategoryServiceOption>> servicesAsync = ref.watch(
+        categoryServiceOptionsProvider(category.name),
+      );
+      final Set<String> selected = ref.watch(
+        searchServiceSelectionControllerProvider,
+      );
+      final int count = selected.length;
+      final String title = l10n.searchServicesDrawerLabel(category.displayName);
+
+      Widget pill({
+        required String? value,
+        required VoidCallback? onTap,
+        VoidCallback? onClear,
+      }) => Padding(
+        padding: const EdgeInsets.only(top: VelvetSpacing.xs),
+        child: LocalityTapRow(
+          fieldKey: const Key('search_services_value'),
+          icon: Icons.checklist_rounded,
+          value: value,
+          placeholder: l10n.searchServicesPlaceholder,
+          enabled: onTap != null,
+          pillHeight: _pillHeight,
+          pillLabel: title,
+          pillEndGap: 0,
+          pillPadding: _widePill,
+          onTap: onTap,
+          onClear: onClear,
+        ),
+      );
+
+      content = servicesAsync.when(
+        loading: () => pill(
+          value: count == 0 ? null : l10n.searchServicesSelectedCount(count),
+          onTap: null,
+        ),
+        error: (Object e, _) => Padding(
+          padding: const EdgeInsets.only(top: VelvetSpacing.xs),
+          child: _GridError(
+            message: l10n.searchServicesLoadError,
+            onRetry: () =>
+                ref.invalidate(categoryServiceOptionsProvider(category.name)),
           ),
-          error: (Object e, _) => Padding(
-            padding: const EdgeInsets.only(top: VelvetSpacing.lg),
-            child: _GridError(
-              message: l10n.searchServicesLoadError,
-              onRetry: () =>
-                  ref.invalidate(categoryServiceOptionsProvider(resolved.name)),
-            ),
-          ),
-          data: (List<CategoryServiceOption> services) {
-            // Only render the drawer when the category actually has services —
-            // an empty list would otherwise show an empty well.
-            if (services.isEmpty) {
-              return const SizedBox(width: double.infinity);
-            }
-            final Set<String> selectedServices = ref.watch(
-              searchServiceSelectionControllerProvider,
-            );
-            return Padding(
-              padding: const EdgeInsets.only(top: VelvetSpacing.lg),
-              child: ServiceChipDrawer(
-                label: drawerLabel,
-                services: services,
-                selectedKeys: selectedServices,
-                onToggle: (String key) => ref
-                    .read(searchServiceSelectionControllerProvider.notifier)
-                    .toggle(key),
-              ),
-            );
-          },
-        );
-      }
+        ),
+        data: (List<CategoryServiceOption> services) {
+          if (services.isEmpty) return _collapsed;
+          // In the order of the list; the number is the size of the choice.
+          final List<String> names = <String>[
+            for (final CategoryServiceOption s in services)
+              if (selected.contains(s.key)) s.displayName,
+          ];
+          return pill(
+            value: switch (count) {
+              0 => null,
+              _ when names.isEmpty => l10n.searchServicesSelectedCount(count),
+              1 => names.first,
+              // The number first: it stays when the names do not fit.
+              _ => l10n.searchServicesSelectedNames(count, names.join(', ')),
+            },
+            onTap: () {
+              // Phase 778 D9: the keyboard must not come back with the page.
+              FocusManager.instance.primaryFocus?.unfocus();
+              showServicesSheet(context, title: title, services: services);
+            },
+            onClear: count == 0
+                ? null
+                : () => ref
+                      .read(searchServiceSelectionControllerProvider.notifier)
+                      .clear(),
+          );
+        },
+      );
     }
 
     return AnimatedSize(
@@ -1030,45 +1008,6 @@ class _ServiceDrawerSlot extends ConsumerWidget {
       curve: Curves.easeOutCubic,
       alignment: Alignment.topCenter,
       child: content,
-    );
-  }
-}
-
-/// Loading placeholder for the service-chip drawer — the labelled recessed well
-/// with a centred spinner, so the drawer's reveal animation has stable chrome
-/// while the per-category service types load.
-class _ServiceDrawerSkeleton extends StatelessWidget {
-  const _ServiceDrawerSkeleton({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.only(left: 6),
-          child: Text(label, style: VelvetText.label()),
-        ),
-        const SizedBox(height: VelvetSpacing.sm),
-        const NeumorphicInset(
-          radius: VelvetRadii.card,
-          child: Padding(
-            padding: EdgeInsets.all(VelvetSpacing.md),
-            child: Center(
-              child: SizedBox(
-                height: 24,
-                width: 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: BrandColors.accent,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }
@@ -1149,14 +1088,54 @@ class _GridEmpty extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
+// Рейтинг (phase 767) — one choice of «Будь-який» and [kSearchRatingFloors].
+// ---------------------------------------------------------------------------
+
+class _RatingSection extends ConsumerWidget {
+  const _RatingSection();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final AppLocalizations l10n = AppLocalizations.of(context);
+    final double? floor = ref.watch(
+      searchFiltersControllerProvider.select((SearchFilters s) => s.minRating),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        _SectionLabel(text: l10n.searchRatingLabel),
+        const SizedBox(height: VelvetSpacing.xs),
+        Wrap(
+          spacing: VelvetSpacing.sm,
+          children: <Widget>[
+            for (final double? f in <double?>[null, ...kSearchRatingFloors])
+              ServiceChip(
+                key: Key('search_rating_${f ?? 'any'}'),
+                label: f == null
+                    ? l10n.searchRatingAny
+                    : l10n.searchRatingFrom(ratingText(f, l10n.localeName)),
+                selected: floor == f,
+                exclusive: true,
+                onTap: () => ref
+                    .read(searchFiltersControllerProvider.notifier)
+                    .setMinRating(f),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Вартість послуги — two-thumb price range slider + live readout + axis labels
 // + paired MIN/MAX numeric input fields.
 //
 // The RangeSlider, the readout, and the two text fields are bidirectionally
-// synced through [SearchFiltersController]: a drag writes both bounds atomically
-// via `setPriceRange`, a field edit writes its bound via `setMinPrice` /
-// `setMaxPrice`, and the controller is the single source of truth that flows
-// back into the slider thumbs and (guarded against cursor jumps) the field text.
+// synced through [SearchFiltersController]: a drag and a field edit both write
+// the two bounds via `setPriceRange`, and the controller is the single source of
+// truth that flows back into the slider thumbs and, when the fields mean
+// something else or are left (phase 778 D11), into the field text.
 //
 // Semantics carried over from the controller:
 //   • minPrice == null  → no lower bound (left thumb at 0,    empty MIN field)
@@ -1174,7 +1153,6 @@ class _PriceSection extends ConsumerStatefulWidget {
 
 class _PriceSectionState extends ConsumerState<_PriceSection> {
   static final TextStyle _readoutStyle = VelvetText.discPriceAccent;
-  static final TextStyle _endLabelStyle = VelvetText.discCaptionMuted;
 
   // Digits-only + cap length at 5 chars (max meaningful value is the 20000
   // ceiling; the controller clamps the parsed value to the ceiling anyway).
@@ -1186,9 +1164,8 @@ class _PriceSectionState extends ConsumerState<_PriceSection> {
   final TextEditingController _minController = TextEditingController();
   final TextEditingController _maxController = TextEditingController();
 
-  // Guards the controller→field write so we never stomp the user's caret while
-  // they are actively editing a field (and never recurse field→controller→field).
-  bool _syncingFromState = false;
+  /// Whether one of the two price fields has the focus.
+  bool _editing = false;
 
   @override
   void initState() {
@@ -1211,33 +1188,41 @@ class _PriceSectionState extends ConsumerState<_PriceSection> {
   static String _format(double? value) =>
       value == null ? '' : value.round().toString();
 
-  /// Reflects the authoritative controller bounds back into the field text,
-  /// but ONLY when the value actually differs from what the field already shows
-  /// (so typing "30" never gets rewritten to "30" mid-keystroke, and the caret
-  /// is preserved). Wrapped in [_syncingFromState] so the resulting programmatic
-  /// edit does not loop back through the onChanged handlers.
+  static double? _parse(String raw) =>
+      raw.isEmpty ? null : double.tryParse(raw);
+
+  /// Writes the state's bounds into the fields. While a field is being edited
+  /// only when the two texts mean something else than the state (slider, chip,
+  /// «Скинути фільтри»): a swapped pair is not rewritten under the caret.
   void _syncFieldsFromState(double? minPrice, double? maxPrice) {
-    final String minText = _format(minPrice);
-    final String maxText = _format(maxPrice);
-    if (_minController.text == minText && _maxController.text == maxText) {
+    if (_editing &&
+        normalizedPriceRange(
+              _parse(_minController.text),
+              _parse(_maxController.text),
+            ) ==
+            (min: minPrice, max: maxPrice)) {
       return;
     }
-    _syncingFromState = true;
+    final String minText = _format(minPrice);
+    final String maxText = _format(maxPrice);
     if (_minController.text != minText) _minController.text = minText;
     if (_maxController.text != maxText) _maxController.text = maxText;
-    _syncingFromState = false;
   }
 
-  void _onMinChanged(String raw) {
-    if (_syncingFromState) return;
-    final double? parsed = raw.isEmpty ? null : double.tryParse(raw);
-    ref.read(searchFiltersControllerProvider.notifier).setMinPrice(parsed);
-  }
+  /// One handler for both fields: typing in one never changes the other.
+  void _onFieldChanged(String _) => ref
+      .read(searchFiltersControllerProvider.notifier)
+      .setPriceRange(
+        min: _parse(_minController.text),
+        max: _parse(_maxController.text),
+      );
 
-  void _onMaxChanged(String raw) {
-    if (_syncingFromState) return;
-    final double? parsed = raw.isEmpty ? null : double.tryParse(raw);
-    ref.read(searchFiltersControllerProvider.notifier).setMaxPrice(parsed);
+  /// Leaving both fields shows them in the order the search uses.
+  void _onFieldsFocusChange(bool hasFocus) {
+    _editing = hasFocus;
+    if (hasFocus || !mounted) return;
+    final SearchFilters filters = ref.read(searchFiltersControllerProvider);
+    _syncFieldsFromState(filters.minPrice, filters.maxPrice);
   }
 
   void _onRangeChanged(RangeValues values) {
@@ -1290,7 +1275,6 @@ class _PriceSectionState extends ConsumerState<_PriceSection> {
             ),
           ],
         ),
-        const SizedBox(height: VelvetSpacing.xs),
         SliderTheme(
           data: SliderThemeData(
             trackHeight: 5,
@@ -1317,45 +1301,39 @@ class _PriceSectionState extends ConsumerState<_PriceSection> {
             onChanged: _onRangeChanged,
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+        // Paired MIN / MAX numeric wells, split evenly.
+        Focus(
+          canRequestFocus: false,
+          skipTraversal: true,
+          onFocusChange: _onFieldsFocusChange,
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Text(l10n.searchPriceMin, style: _endLabelStyle),
-              Text(l10n.searchPriceMax, style: _endLabelStyle),
+              Expanded(
+                child: _PriceField(
+                  fieldKey: const Key('search_price_min_field'),
+                  label: l10n.searchPriceMinFieldLabel,
+                  hintText: l10n.searchPriceMinFieldHint,
+                  suffix: l10n.searchPriceCurrencySuffix,
+                  controller: _minController,
+                  formatters: _priceFormatters,
+                  onChanged: _onFieldChanged,
+                ),
+              ),
+              const SizedBox(width: VelvetSpacing.md),
+              Expanded(
+                child: _PriceField(
+                  fieldKey: const Key('search_price_max_field'),
+                  label: l10n.searchPriceMaxFieldLabel,
+                  hintText: l10n.searchPriceMaxFieldHint,
+                  suffix: l10n.searchPriceCurrencySuffix,
+                  controller: _maxController,
+                  formatters: _priceFormatters,
+                  onChanged: _onFieldChanged,
+                ),
+              ),
             ],
           ),
-        ),
-        const SizedBox(height: VelvetSpacing.md),
-        // Paired MIN / MAX numeric wells — two labelled fields split evenly.
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Expanded(
-              child: _PriceField(
-                fieldKey: const Key('search_price_min_field'),
-                label: l10n.searchPriceMinFieldLabel,
-                hintText: l10n.searchPriceMinFieldHint,
-                suffix: l10n.searchPriceCurrencySuffix,
-                controller: _minController,
-                formatters: _priceFormatters,
-                onChanged: _onMinChanged,
-              ),
-            ),
-            const SizedBox(width: VelvetSpacing.md),
-            Expanded(
-              child: _PriceField(
-                fieldKey: const Key('search_price_max_field'),
-                label: l10n.searchPriceMaxFieldLabel,
-                hintText: l10n.searchPriceMaxFieldHint,
-                suffix: l10n.searchPriceCurrencySuffix,
-                controller: _maxController,
-                formatters: _priceFormatters,
-                onChanged: _onMaxChanged,
-              ),
-            ),
-          ],
         ),
       ],
     );
@@ -1384,10 +1362,9 @@ class _PriceSectionState extends ConsumerState<_PriceSection> {
   }
 }
 
-/// One compact numeric price well (the MIN or MAX field). A labelled recessed
-/// inset that reuses the screen's existing field chrome, with an inline «₴»
-/// suffix so it reads as a unit rather than a bare number.
-class _PriceField extends StatelessWidget {
+/// One compact numeric price well (the MIN or MAX field): «Від» / «До», the
+/// amount and «₴» in one recessed inset, which takes the tap as a whole.
+class _PriceField extends StatefulWidget {
   const _PriceField({
     required this.fieldKey,
     required this.label,
@@ -1406,57 +1383,100 @@ class _PriceField extends StatelessWidget {
   final List<TextInputFormatter> formatters;
   final ValueChanged<String> onChanged;
 
+  @override
+  State<_PriceField> createState() => _PriceFieldState();
+}
+
+class _PriceFieldState extends State<_PriceField> {
   static final TextStyle _hintStyle = VelvetText.input().copyWith(
     color: BrandColors.placeholder,
     fontWeight: FontWeight.w600,
   );
-  static final TextStyle _suffixStyle = VelvetText.input().copyWith(
+  static final TextStyle _mutedStyle = VelvetText.input().copyWith(
     color: BrandColors.muted,
     fontWeight: FontWeight.w600,
   );
 
+  /// Below this width (a 320 dp screen) the insets halve, so that a 5-digit
+  /// amount still fits at text size 1.3.
+  static const double _narrowWell = 140;
+
+  final FocusNode _focus = FocusNode();
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
+  // Focuses the field; Android keeps the focus when the keyboard is hidden, so
+  // this also shows it again.
+  void _onTap() => _focus.context
+      ?.findAncestorStateOfType<EditableTextState>()
+      ?.requestKeyboard();
+
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.only(left: 6),
-          child: Text(label, style: VelvetText.label()),
-        ),
-        const SizedBox(height: VelvetSpacing.sm),
-        NeumorphicInset(
+    return TextFieldTapRegion(
+      child: GestureDetector(
+        key: Key('${(widget.fieldKey as ValueKey<String>).value}_well'),
+        behavior: HitTestBehavior.opaque,
+        excludeFromSemantics: true,
+        onTap: _onTap,
+        child: NeumorphicInset(
           child: SizedBox(
             height: VelvetSizes.field,
-            child: Row(
-              children: <Widget>[
-                const SizedBox(width: VelvetSpacing.md),
-                Expanded(
-                  child: TextField(
-                    key: fieldKey,
-                    controller: controller,
-                    onChanged: onChanged,
-                    keyboardType: TextInputType.number,
-                    textInputAction: TextInputAction.done,
-                    inputFormatters: formatters,
-                    style: VelvetText.input(),
-                    cursorColor: BrandColors.accent,
-                    decoration: InputDecoration(
-                      isCollapsed: true,
-                      border: InputBorder.none,
-                      hintText: hintText,
-                      hintStyle: _hintStyle,
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints box) {
+                final bool narrow = box.maxWidth < _narrowWell;
+                final double side = narrow
+                    ? VelvetSpacing.sm
+                    : VelvetSpacing.md;
+                return Row(
+                  children: <Widget>[
+                    SizedBox(width: side),
+                    // Spoken by the field's own label below.
+                    ExcludeSemantics(
+                      child: Text(widget.label, style: _mutedStyle),
                     ),
-                  ),
-                ),
-                const SizedBox(width: VelvetSpacing.xs),
-                Text(suffix, style: _suffixStyle),
-                const SizedBox(width: VelvetSpacing.md),
-              ],
+                    SizedBox(
+                      width: narrow ? VelvetSpacing.xs : VelvetSpacing.sm,
+                    ),
+                    Expanded(
+                      child: Semantics(
+                        label: widget.label,
+                        child: TextField(
+                          key: widget.fieldKey,
+                          controller: widget.controller,
+                          focusNode: _focus,
+                          onChanged: widget.onChanged,
+                          scrollPadding: FloatingFooter.fieldScrollPadding(
+                            context,
+                          ),
+                          keyboardType: TextInputType.number,
+                          textInputAction: TextInputAction.done,
+                          inputFormatters: widget.formatters,
+                          style: VelvetText.input(),
+                          cursorColor: BrandColors.accent,
+                          decoration: InputDecoration(
+                            isCollapsed: true,
+                            border: InputBorder.none,
+                            hintText: widget.hintText,
+                            hintStyle: _hintStyle,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: VelvetSpacing.xs),
+                    Text(widget.suffix, style: _mutedStyle),
+                    SizedBox(width: side),
+                  ],
+                );
+              },
             ),
           ),
         ),
-      ],
+      ),
     );
   }
 }

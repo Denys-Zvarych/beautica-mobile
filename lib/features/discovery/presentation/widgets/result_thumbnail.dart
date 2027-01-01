@@ -17,6 +17,7 @@ class ResultThumbnail extends StatelessWidget {
     super.key,
     required this.avatarUrl,
     required this.isSalon,
+    this.size = 72,
   });
 
   /// Avatar/logo URL, or null when the result has no photo.
@@ -25,7 +26,9 @@ class ResultThumbnail extends StatelessWidget {
   /// Whether this is a salon (storefront glyph) or a master (person glyph).
   final bool isSalon;
 
-  static const double _size = 72;
+  /// ADDITIVE (phase 759): the side of the square. The placeholder glyph scales
+  /// with it. 72 (default) = the thumbnail as before.
+  final double size;
 
   static const BorderRadius _radius = BorderRadius.all(
     Radius.circular(VelvetRadii.field),
@@ -52,7 +55,7 @@ class ResultThumbnail extends StatelessWidget {
       child: Icon(
         isSalon ? Icons.storefront_rounded : Icons.person_rounded,
         color: BrandColors.white.withValues(alpha: 0.9),
-        size: 32,
+        size: size * 32 / 72,
       ),
     );
   }
@@ -65,8 +68,8 @@ class ResultThumbnail extends StatelessWidget {
     // WITHOUT a fetch. The 72dp rounded shape and the placeholder are
     // unchanged.
     return SizedBox(
-      height: _size,
-      width: _size,
+      height: size,
+      width: size,
       child: DecoratedBox(
         decoration: const BoxDecoration(
           borderRadius: _radius,
@@ -74,8 +77,8 @@ class ResultThumbnail extends StatelessWidget {
         ),
         child: RemoteImage(
           url: avatarUrl,
-          width: _size,
-          height: _size,
+          width: size,
+          height: size,
           shape: RemoteImageShape.roundedRect,
           borderRadius: _radius,
           excludeFromSemantics: true,

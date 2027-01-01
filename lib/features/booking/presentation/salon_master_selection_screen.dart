@@ -62,6 +62,7 @@ import 'package:beautica_mobile/features/services/domain/master_service.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/formatters/booking_price_labels.dart';
+import 'package:beautica_mobile/shared/formatters/rating_text.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
 import 'package:beautica_mobile/shared/widgets/skeleton_shimmer.dart';
 
@@ -171,6 +172,12 @@ class _SalonMasterSelectionScreenState
     // a future audit pass.
     _screenProtection = ref.read(screenProtectionProvider)..acquire();
   }
+
+  /// The coverage provider's key: the args WITHOUT the searched day, which is
+  /// part of their equality and would make the time step (it builds its key
+  /// without one) load every master's coverage a second time.
+  SalonBookingMasterSelectionArgs get _coverageArgs =>
+      widget.args.copyWith(initialVisibleDate: null);
 
   @override
   void dispose() {
@@ -282,7 +289,7 @@ class _SalonMasterSelectionScreenState
   void _retryService(String serviceDefId) {
     unawaited(
       ref
-          .read(salonMasterServiceCoverageProvider(widget.args).notifier)
+          .read(salonMasterServiceCoverageProvider(_coverageArgs).notifier)
           .retryService(serviceDefId)
           .catchError((Object _, StackTrace _) {}),
     );
@@ -314,6 +321,7 @@ class _SalonMasterSelectionScreenState
         salonId: widget.args.salonId,
         selectedServiceIds: widget.args.selectedServiceIds,
         assignedServiceIdsByMaster: assignments,
+        initialVisibleDate: widget.args.initialVisibleDate,
       ),
     );
   }
@@ -326,7 +334,7 @@ class _SalonMasterSelectionScreenState
     final salonAsync = ref.watch(publicSalonProfileProvider(salonId));
     final catalogAsync = ref.watch(salonServiceCatalogProvider(salonId));
     final coverageAsync = ref.watch(
-      salonMasterServiceCoverageProvider(widget.args),
+      salonMasterServiceCoverageProvider(_coverageArgs),
     );
 
     final Object? error =
@@ -374,7 +382,9 @@ class _SalonMasterSelectionScreenState
             onRetry: () {
               ref.invalidate(publicSalonProfileProvider(salonId));
               ref.invalidate(salonServiceCatalogProvider(salonId));
-              ref.invalidate(salonMasterServiceCoverageProvider(widget.args));
+              // keepalive-safe: this screen watches the same key in this build, so
+              // the element is listened to when it is invalidated.
+              ref.invalidate(salonMasterServiceCoverageProvider(_coverageArgs));
             },
           ),
         ),
@@ -1294,8 +1304,10 @@ class _MasterPickRowState extends State<_MasterPickRow> {
     final String role = (ownTitle != null && ownTitle.isNotEmpty)
         ? ownTitle
         : masterRoleLabel(widget.type, l10n);
-    final String ratingLabel =
-        widget.avgRating?.toStringAsFixed(1) ?? MasterStrip.noRatingLabel;
+    final String ratingLabel = switch (widget.avgRating) {
+      final double r => ratingText(r, l10n.localeName),
+      null => MasterStrip.noRatingLabel,
+    };
 
     return Semantics(
       button: true,

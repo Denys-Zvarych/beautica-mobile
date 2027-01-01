@@ -64,6 +64,8 @@ import 'package:beautica_mobile/features/booking/presentation/booking_detail_scr
 import 'package:beautica_mobile/features/booking/presentation/my_bookings_screen.dart';
 import 'package:beautica_mobile/features/home/presentation/home_hub_screen.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/booking_card.dart';
+import 'package:beautica_mobile/features/discovery/presentation/search_filters_screen.dart';
+import 'package:beautica_mobile/features/home/presentation/widgets/hub_widgets.dart';
 import 'package:beautica_mobile/features/home/presentation/widgets/beauty_timeline_section.dart';
 import 'package:beautica_mobile/features/home/presentation/widgets/passport_preview_card.dart';
 import 'package:beautica_mobile/features/shell/presentation/widgets/client_bottom_nav.dart';
@@ -885,10 +887,10 @@ void main() {
       // the "—" the old clientProfileProvider source produced. Scope the finder
       // to the pill so an unrelated "4.7" elsewhere could never false-pass.
       expect(
-        find.descendant(of: pill, matching: find.text('4.7')),
+        find.descendant(of: pill, matching: find.text('4,7')),
         findsOneWidget,
         reason:
-            'the home «Мій рейтинг» pill must render the real "4.7", the exact '
+            'the home «Мій рейтинг» pill must render the real "4,7", the exact '
             'regression the source re-wire fixed (it used to show "—")',
       );
       expect(
@@ -1566,6 +1568,51 @@ void main() {
       );
     },
     timeout: const Timeout(Duration(seconds: 45)),
+  );
+
+  // Phase 778 D13: the button selects the search tab (it used to stack the
+  // search page inside the Home tab).
+  testWidgets(
+    '«Знайти майстра» selects the search tab; Back goes to Home',
+    (tester) async {
+      final fb = FakeBackend()
+        ..currentRole = UserRole.client
+        ..bookingStatus = 'COMPLETED';
+      final GoRouter router = await AppHarness.boot(tester, fb);
+      await AppHarness.loginAs(tester, fb, UserRole.client);
+      await AppHarness.settle(tester);
+      int tab() => tester
+          .widget<ClientBottomNav>(find.byType(ClientBottomNav))
+          .activeIndex;
+      const Key menu = Key('btn-menu-client');
+      expect(find.byKey(menu), findsOneWidget);
+
+      final Finder cta = find.descendant(
+        of: find.byKey(const Key('next_appointment_empty_card')),
+        matching: find.byType(HubFilledButton),
+      );
+      await tester.ensureVisible(cta);
+      await AppHarness.settle(tester);
+      await tester.tap(cta);
+      await AppHarness.settle(tester);
+
+      AppHarness.expectLocation(router, RouteNames.clientSearch);
+      expect(tab(), 2);
+      expect(find.byKey(menu), findsNothing);
+      expect(
+        find.byType(ClientSearchScreen, skipOffstage: false),
+        findsOneWidget,
+      );
+
+      await tester.binding.handlePopRoute();
+      await AppHarness.settle(tester);
+
+      AppHarness.expectLocation(router, RouteNames.clientHome);
+      expect(tab(), 0);
+      expect(find.byType(HomeHubScreen), findsOneWidget);
+      expect(find.byType(ClientSearchScreen), findsNothing);
+    },
+    timeout: const Timeout(Duration(seconds: 60)),
   );
 }
 

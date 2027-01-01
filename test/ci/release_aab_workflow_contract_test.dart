@@ -377,6 +377,13 @@ List<String> jobTopologyViolations(String text) {
       '"${w.jobField('build', 'environment')}"',
     );
   }
+  // The signing job restores no cache another main job could have written.
+  if (w.jobField('build', 'cache-mode') != 'none') {
+    v.add(
+      'build must have `cache-mode: none`, got '
+      '"${w.jobField('build', 'cache-mode')}"',
+    );
+  }
   // 423: the WIF attribute condition pins environment ci-trusted-secrets.
   if (w.jobs.containsKey(kPlayJob) &&
       w.jobField(kPlayJob, 'environment') != 'ci-trusted-secrets') {
@@ -1707,6 +1714,9 @@ void main() {
     });
     test('topology: build loses needs: guard', () {
       red(jobTopologyViolations, mutate(wf, '    needs: guard\n', ''));
+    });
+    test('topology: build loses cache-mode: none', () {
+      red(jobTopologyViolations, mutate(wf, '    cache-mode: none\n', ''));
     });
     test('topology: build environment renamed', () {
       red(

@@ -46,6 +46,39 @@ part 'working_days_notifier.g.dart';
 class WorkingDaysNotifier extends _$WorkingDaysNotifier {
   @override
   Future<List<WorkingDay>> build(WorkingDaysQuery query) async {
+    // Cancel-on-supersede, mirroring `SlotPickerNotifier.loadSlots`: unlike
+    // that notifier (a single long-lived instance reused across calls), this
+    // is a `WorkingDaysQuery`-keyed family — rapid month-nav taps
+    // (`MonthCalendar`'s chevrons, undebounced) don't reuse THIS instance,
+    // they make the caller watch a NEW family member and stop watching this
+    // one, so the supersession point is autoDispose tearing this instance
+    // down once unwatched, not a second call into `build()`. `ref.onDispose`
+    // is exactly that teardown hook — cancelling here means a superseded
+    // month's request stops competing for bandwidth/queue slots with the
+    // month the user actually stopped on.
+    final CancelToken cancelToken = CancelToken();
+    ref.onDispose(() => cancelToken.cancel());
+    // `async` is deliberate (not a bare passthrough return): it ensures a
+    // SYNCHRONOUS throw from the repository call (e.g. a mocktail
+    // `thenThrow` in tests — real `HttpSlotRepository.getWorkingDays` never
+    // throws synchronously, only via its returned Future) is captured as a
+    // rejected Future rather than escaping `build()` itself, matching how
+    // `EffectiveScheduleNotifier.build` is written.
+    final List<WorkingDay> days = await ref
+        .watch(slotRepositoryProvider)
+        .getWorkingDays(
+          masterId: query.masterId,
+          from: query.from,
+          to: query.to,
+          // Phase 14.20 / MO-2: when the caller (the independent-master
+          // booking calendar) supplies serviceIds, the resolved `working` flags
+          // become availability-aware (summed duration + existing bookings +
+          // now+15min cutoff) instead of schedule-shape. Null for the salon
+          // step-3 picker, which stays on the schedule-shape signal.
+          serviceIds: query.serviceIds,
+          cancelToken: cancelToken,
+        );
+
     // 5-minute cache window (mobile-perf LOW fix, phase 341 audit) — mirrors
     // `salonMasterServiceCoverageProvider`/`salonMastersRosterProvider`'s
     // identical pattern, but SCOPED to `query.serviceIds == null` (the
@@ -69,43 +102,15 @@ class WorkingDaysNotifier extends _$WorkingDaysNotifier {
     //      shape keeps that safety property intact rather than requiring the
     //      `DayKeepAliveLru`-style pin-then-invalidate remedy those two call
     //      sites do not otherwise need.
-    if (query.serviceIds == null) {
+    //
+    // Phase 763 D9 — set only AFTER a successful answer: a month left behind
+    // while loading is dropped (its request cancelled) and an error is not
+    // kept.
+    if (query.serviceIds == null && ref.mounted) {
       final link = ref.keepAlive();
       final Timer timer = Timer(const Duration(minutes: 5), link.close);
       ref.onDispose(timer.cancel);
     }
-
-    // Cancel-on-supersede, mirroring `SlotPickerNotifier.loadSlots`: unlike
-    // that notifier (a single long-lived instance reused across calls), this
-    // is a `WorkingDaysQuery`-keyed family — rapid month-nav taps
-    // (`MonthCalendar`'s chevrons, undebounced) don't reuse THIS instance,
-    // they make the caller watch a NEW family member and stop watching this
-    // one, so the supersession point is autoDispose tearing this instance
-    // down once unwatched, not a second call into `build()`. `ref.onDispose`
-    // is exactly that teardown hook — cancelling here means a superseded
-    // month's request stops competing for bandwidth/queue slots with the
-    // month the user actually stopped on.
-    final CancelToken cancelToken = CancelToken();
-    ref.onDispose(() => cancelToken.cancel());
-    // `async` is deliberate (not a bare passthrough return): it ensures a
-    // SYNCHRONOUS throw from the repository call (e.g. a mocktail
-    // `thenThrow` in tests — real `HttpSlotRepository.getWorkingDays` never
-    // throws synchronously, only via its returned Future) is captured as a
-    // rejected Future rather than escaping `build()` itself, matching how
-    // `EffectiveScheduleNotifier.build` is written.
-    return await ref
-        .watch(slotRepositoryProvider)
-        .getWorkingDays(
-          masterId: query.masterId,
-          from: query.from,
-          to: query.to,
-          // Phase 14.20 / MO-2: when the caller (the independent-master
-          // booking calendar) supplies serviceIds, the resolved `working` flags
-          // become availability-aware (summed duration + existing bookings +
-          // now+15min cutoff) instead of schedule-shape. Null for the salon
-          // step-3 picker, which stays on the schedule-shape signal.
-          serviceIds: query.serviceIds,
-          cancelToken: cancelToken,
-        );
+    return days;
   }
 }

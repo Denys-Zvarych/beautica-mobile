@@ -22,9 +22,11 @@
 // `DayHoursSheet._saveWithConflictCheck` uses) so the resolved value is
 // asserted at the source, exactly like `cancel_booking_dialog_test.dart`.
 
+import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/features/schedule/domain/schedule_model.dart';
 import 'package:beautica_mobile/features/schedule/presentation/widgets/day_off_conflict_dialog.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
+import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -85,6 +87,7 @@ void main() {
     required void Function(bool?) onResolved,
     double? width,
     double? height,
+    List<Object> overrides = const <Object>[],
   }) async {
     if (width != null || height != null) {
       tester.view.physicalSize = Size(width ?? 800, height ?? 2000);
@@ -110,6 +113,7 @@ void main() {
           ),
         ),
       ),
+      overrides: overrides,
     );
     await tester.tap(find.byKey(const Key('open')));
     await tester.pumpAndSettle();
@@ -118,6 +122,40 @@ void main() {
 
   AppLocalizations l10nOf(WidgetTester tester) =>
       AppLocalizations.of(tester.element(find.byKey(const Key('open'))));
+
+  testWidgets('a range over New Year: only the other year is named, in the '
+      'subline and over its group (778 D1)', (tester) async {
+    final DateTime now = DateTime.utc(2026, 12, 20, 12);
+    // future-date-ok: judged against the clock pinned above.
+    final DateTime from = DateTime(2026, 12, 30);
+    // future-date-ok: judged against the clock pinned above.
+    final DateTime to = DateTime(2027, 1, 2);
+    await pumpDialog(
+      tester,
+      DayOffConflictPreview(
+        kind: DayOffChangeKind.dateRange,
+        from: from,
+        to: to,
+        check: _check(<OverrideConflict>[
+          _conflict(date: from),
+          _conflict(bookingId: 'b2', date: to),
+        ]),
+      ),
+      onResolved: (_) {},
+      overrides: <Object>[clockProvider.overrideWithValue(() => now)],
+    );
+
+    final String first = formatFullDate(from, now: now);
+    final String last = formatFullDate(to, now: now);
+    expect(first, isNot(contains('${from.year}')));
+    expect(last, endsWith(' ${to.year}'));
+    expect(find.textContaining('$first – $last'), findsOneWidget);
+
+    final String header = formatBookingDayHeader(to, now: now);
+    expect(header, endsWith(' ${to.year}'));
+    expect(find.text(header), findsOneWidget);
+    expect(find.text(formatBookingDayHeader(from, now: now)), findsOneWidget);
+  });
 
   // ── 1. No note field (D2) ───────────────────────────────────────────────
 

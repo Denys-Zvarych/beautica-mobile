@@ -37,6 +37,7 @@ import 'package:beautica_mobile/features/services/presentation/services_list_scr
 import 'package:beautica_mobile/features/services/presentation/widgets/service_category_list.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_bottom_nav_bar.dart';
+import 'package:beautica_mobile/shared/widgets/services_empty_state.dart';
 import 'package:beautica_mobile/shared/widgets/velvet_top_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -45,6 +46,7 @@ import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../../../integration_test/support/app_harness.dart';
+import '../../../helpers/bottom_bar_surface.dart';
 import '../../../helpers/pump_app.dart';
 
 // ---------------------------------------------------------------------------
@@ -136,6 +138,12 @@ MasterService _makeService(int i) => MasterService(
   durationMinutes: 30,
   priceMin: 100,
   priceDisplay: '100 ₴',
+);
+
+/// Enough categories to overflow the screen.
+final List<MasterService> _categorised = List<MasterService>.generate(
+  12,
+  (int i) => _makeService(i).copyWith(category: 'C$i'),
 );
 
 // ---------------------------------------------------------------------------
@@ -286,6 +294,48 @@ void main() {
     // so it is overridden per-test via _categoriesOverride(...) rather than
     // stubbed here. Tests that need specific labels pass their own list.
   });
+
+  // Phase 752 — every state of the page stays clear of its floating bar.
+  for (final (String name, AsyncValue<List<MasterService>> state, Finder last)
+      in <(String, AsyncValue<List<MasterService>>, Finder)>[
+        (
+          'loading',
+          const AsyncLoading<List<MasterService>>(),
+          find.byKey(const Key('skeleton_card_2')),
+        ),
+        (
+          'loaded',
+          AsyncData<List<MasterService>>(_categorised),
+          find.byType(CategorySection),
+        ),
+        (
+          'empty',
+          const AsyncData<List<MasterService>>(<MasterService>[]),
+          find.byType(ServicesEmptyState),
+        ),
+      ]) {
+    testWidgets('bar clearance, $name state', (tester) async {
+      await tester.pumpApp(
+        const ServicesListScreen(),
+        overrides: [
+          _servicesOverride(state),
+          serviceRepositoryProvider.overrideWithValue(mockRepo),
+          _categoriesOverride(),
+        ],
+        width: 360,
+        height: 640,
+      );
+      await tester.pump();
+      // fixed-wait-ok: the skeleton state never settles
+      await tester.pump(const Duration(milliseconds: 500));
+
+      await expectAboveOwnBar(
+        tester,
+        bar: find.byType(VelvetBottomNavBar),
+        last: last,
+      );
+    });
+  }
 
   // ── 1. Loading state ───────────────────────────────────────────────────────
 

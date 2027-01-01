@@ -1,8 +1,7 @@
-// Regression: the CLIENT shell's body extends under its floating bottom nav
-// (`Scaffold.extendBody`). Without it the page was cut off in a full-width strip
-// on both sides of the raised centre search disc, because the nav's slot is
-// taller than the visible bar by half the disc. From the bar's top edge down
-// the page must NOT show: the nav paints an opaque backdrop there.
+// The CLIENT shell's body extends under its floating bottom nav
+// (`Scaffold.extendBody`) and ONLY the pill and the search disc are opaque
+// (phase 752, CLI-143): the page shows and takes taps beside, below and in the
+// cut corners of the pill, and in the system strip.
 //
 // Surface: a phone with a 24 dp system bottom inset (edge-to-edge).
 
@@ -15,7 +14,11 @@ import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/discovery/data/category_service_providers.dart';
+import 'package:beautica_mobile/features/discovery/domain/category_service_option.dart';
 import 'package:beautica_mobile/features/discovery/presentation/search_filters_screen.dart';
+import 'package:beautica_mobile/features/discovery/presentation/widgets/services_sheet.dart';
+import 'package:beautica_mobile/features/discovery/presentation/state/search_filters_controller.dart';
 import 'package:beautica_mobile/features/home/application/client_edit_profile_notifier.dart';
 import 'package:beautica_mobile/features/services/data/service_repository.dart';
 import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
@@ -28,6 +31,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/foundation.dart';
+import 'package:beautica_mobile/shared/widgets/nav_selection_capsule.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -234,6 +238,23 @@ Future<void> _expectPageShowsOnlyAt(
   }
 }
 
+List<Object> _searchOverrides({bool withServices = false}) => <Object>[
+  authProvider.overrideWith(_ClientAuth.new),
+  clientEditProfileProvider.overrideWith(_ClientProfile.new),
+  approvedCategoriesProvider.overrideWith(
+    (ref) async => <ServiceCategoryOption>[
+      if (withServices)
+        const ServiceCategoryOption(name: 'NAILS', displayName: 'Манікюр'),
+    ],
+  ),
+  if (withServices)
+    categoryServiceOptionsProvider('NAILS').overrideWith(
+      (ref) async => const <CategoryServiceOption>[
+        CategoryServiceOption(key: 'a', displayName: 'Манікюр'),
+      ],
+    ),
+];
+
 void main() {
   testWidgets('page content is hit-testable beside the centre button', (
     tester,
@@ -255,53 +276,10 @@ void main() {
     }
   });
 
-  testWidgets('the page shows beside the button, and nowhere from the bar\'s '
-      'top edge down', (tester) async {
-    final List<int> taps = <int>[];
-    final ValueNotifier<Color> color = ValueNotifier<Color>(
-      const Color(0xFFFF00FF),
-    );
-    addTearDown(color.dispose);
-    await _pumpShell(tester, onRowTap: taps.add, rowColor: color);
-
-    final Rect disc = tester.getRect(_disc);
-    final double barTop = disc.top + disc.height / 2;
-    final List<Offset> hidden = <Offset>[
-      Offset(4, barTop + 1), // side margins, at the bar's top edge
-      Offset(_surface.width - 4, barTop + 1),
-      Offset(4, barTop + 32), // side margin, mid bar
-      Offset(18, barTop + 2), // outside the rounded corner
-      Offset(_surface.width - 18, barTop + 2),
-      Offset(_surface.width / 2, _surface.height - _inset - 8), // margin
-      Offset(_surface.width / 2, _surface.height - _inset / 2), // system inset
-      Offset(4, _surface.height - 2),
-    ];
-    final List<Offset> visible = <Offset>[
-      Offset(disc.left - 40, disc.top + 4),
-      Offset(disc.right + 40, disc.top + 4),
-      Offset(4, barTop - 2),
-    ];
-
-    await _expectPageShowsOnlyAt(
-      tester,
-      color,
-      hidden: hidden,
-      visible: visible,
-    );
-
-    for (final Offset point in hidden) {
-      await tester.tapAt(point);
-      await tester.pump();
-    }
-    expect(taps, isEmpty, reason: 'hidden rows must not be tappable');
-  });
-
-  // The backdrop must follow the real system inset: none (API <= 34) and the
-  // 48 dp three-button bar, either side of the 24 dp used above.
-  for (final double inset in <double>[0, 48]) {
+  for (final double inset in <double>[0, 24, 48]) {
     testWidgets(
-      'nothing of the page shows from the bar top down, at any system '
-      'inset ($inset dp)',
+      'the page shows and is tappable all around the pill, and nowhere '
+      'inside it, at a $inset dp system inset',
       (tester) async {
         final List<int> taps = <int>[];
         final ValueNotifier<Color> color = ValueNotifier<Color>(
@@ -317,25 +295,32 @@ void main() {
 
         final Rect disc = tester.getRect(_disc);
         final double barTop = disc.top + disc.height / 2;
+        final double barBottom = _surface.height - (VelvetSpacing.md + inset);
         expect(
           barTop,
-          _surface.height - inset - VelvetSpacing.md - 64,
-          reason: 'the bar must sit on top of the inset',
+          barBottom - 64,
+          reason: 'the bar floats 16 above the system inset',
         );
-        final List<Offset> hidden = <Offset>[
-          Offset(4, barTop + 1),
-          Offset(_surface.width - 4, barTop + 1),
-          Offset(18, barTop + 2),
-          Offset(_surface.width - 18, barTop + 2),
-          Offset(_surface.width / 2, _surface.height - inset - 8),
-          if (inset > 0)
-            Offset(_surface.width / 2, _surface.height - inset / 2),
-          Offset(4, _surface.height - 2),
-        ];
+        // The pill as painted (it is narrower than the screen).
+        final Rect pill = tester.getRect(
+          find.byWidgetPredicate(
+            (Widget w) => w is CustomPaint && w.painter is NavRimPainter,
+          ),
+        );
         final List<Offset> visible = <Offset>[
           Offset(disc.left - 40, disc.top + 4),
           Offset(disc.right + 40, disc.top + 4),
-          Offset(4, barTop - 2),
+          Offset(4, barTop + 32), // beside the pill
+          Offset(_surface.width - 4, barTop + 32),
+          Offset(_surface.width / 2, barBottom + 8), // below the pill
+          Offset(4, _surface.height - 2),
+          if (inset > 0)
+            Offset(_surface.width / 2, _surface.height - inset / 2),
+        ];
+        // Inside the pill's inner padding.
+        final List<Offset> hidden = <Offset>[
+          Offset(pill.left + 4, barTop + 34),
+          Offset(pill.right - 4, barTop + 34),
         ];
 
         await _expectPageShowsOnlyAt(
@@ -349,7 +334,19 @@ void main() {
           await tester.tapAt(point);
           await tester.pump();
         }
-        expect(taps, isEmpty, reason: 'hidden rows must not be tappable');
+        expect(taps, isEmpty, reason: 'the pill must absorb taps');
+        // The cut corners belong to the page for taps. The pill's own shadow
+        // tints them, so they are not colour-sampled.
+        for (final Offset point in <Offset>[
+          ...visible,
+          Offset(pill.left + 2, barTop + 2),
+          Offset(pill.right - 2, barTop + 2),
+        ]) {
+          final int before = taps.length;
+          await tester.tapAt(point);
+          await tester.pump();
+          expect(taps.length, before + 1, reason: 'no row under $point');
+        }
       },
     );
   }
@@ -381,21 +378,18 @@ void main() {
     expect(taps, isEmpty);
   });
 
-  testWidgets('a tap in a gap between tabs does nothing', (tester) async {
+  testWidgets('a tap in the pill\'s inner padding does nothing', (
+    tester,
+  ) async {
     final List<int> taps = <int>[];
     final GoRouter router = await _pumpShell(tester, onRowTap: taps.add);
 
     final Rect home = tester.getRect(
       find.byKey(const Key('client-nav-tile-0')),
     );
-    final Rect favorites = tester.getRect(
-      find.byKey(const Key('client-nav-tile-1')),
-    );
-    final Offset gap = Offset(
-      (home.right + favorites.left) / 2,
-      home.center.dy,
-    );
-    expect(home.contains(gap) || favorites.contains(gap), isFalse);
+    // Between the pill's edge and the first tile.
+    final Offset gap = Offset(home.left - 4, home.center.dy);
+    expect(home.contains(gap), isFalse);
     // The page is laid out under that point: only the bar stops the tap.
     expect(tester.getRect(find.byType(_LongList)).contains(gap), isTrue);
 
@@ -404,6 +398,125 @@ void main() {
 
     expect(router.state.uri.path, RouteNames.clientHome);
     expect(taps, isEmpty);
+  });
+
+  testWidgets('the real search page runs behind its button and the pill, takes '
+      'a tap between them and scrolls clear of both', (tester) async {
+    await _pumpShell(
+      tester,
+      initialLocation: RouteNames.clientSearch,
+      searchPage: const ClientSearchScreen(),
+      extraOverrides: <Object>[
+        authProvider.overrideWith(_ClientAuth.new),
+        clientEditProfileProvider.overrideWith(_ClientProfile.new),
+        approvedCategoriesProvider.overrideWith(
+          (ref) async => const <ServiceCategoryOption>[],
+        ),
+      ],
+    );
+    // Low enough that the shorter page (phase 785) still scrolls.
+    tester.view.physicalSize = const Size(400, 480);
+    await tester.pumpAndSettle();
+
+    final Finder list = find.byType(ListView).first;
+    expect(tester.getRect(list).bottom, 480);
+
+    final ScrollPosition page = tester
+        .widget<ListView>(list)
+        .controller!
+        .position;
+    final Finder button = find.byKey(const Key('search_show_masters_cta'));
+    final Finder choice = find.byKey(const Key('search_rating_4.5'));
+    // The rating choice under the gap between the button and the pill.
+    final Offset gap = Offset(
+      tester.getCenter(choice).dx,
+      tester.getRect(button).bottom + 8,
+    );
+    page.jumpTo(page.pixels + tester.getCenter(choice).dy - gap.dy);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(choice).contains(gap), isTrue);
+
+    await tester.tapAt(gap);
+    await tester.pumpAndSettle();
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byType(ClientSearchScreen)),
+    );
+    expect(container.read(searchFiltersControllerProvider).minRating, 4.5);
+
+    for (int i = 0; i < 2; i++) {
+      page.jumpTo(page.maxScrollExtent);
+      await tester.pumpAndSettle();
+    }
+    // The last row ends above «Скинути фільтри», which ends above the button.
+    expect(
+      tester.getRect(choice).bottom,
+      lessThanOrEqualTo(
+        tester.getRect(find.byKey(const Key('search_clear_filters'))).top,
+      ),
+    );
+    expect(
+      tester.getRect(button).bottom,
+      lessThanOrEqualTo(tester.getRect(_disc).top),
+    );
+  });
+
+  // Phase 785 — on a 360 x 800 phone with a 28 dp status bar and three system
+  // buttons every filter choice is above the button without scrolling, also
+  // with a category chosen. Only the reset link then needs a scroll (D12).
+  for (final bool category in <bool>[false, true]) {
+    testWidgets('the search filters fit 360 x 800 above the button '
+        '${category ? 'with' : 'without'} a category', (tester) async {
+      await _pumpShell(
+        tester,
+        initialLocation: RouteNames.clientSearch,
+        searchPage: const ClientSearchScreen(),
+        inset: 48,
+        extraOverrides: _searchOverrides(withServices: category),
+      );
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.padding = const FakeViewPadding(top: 28, bottom: 48);
+      tester.view.viewPadding = const FakeViewPadding(top: 28, bottom: 48);
+      await tester.pumpAndSettle();
+      if (category) {
+        await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
+        await tester.pumpAndSettle();
+      }
+
+      final ScrollPosition page = tester
+          .widget<ListView>(find.byType(ListView).first)
+          .controller!
+          .position;
+      expect(
+        tester.getRect(find.byKey(const Key('search_rating_4.5'))).bottom,
+        lessThanOrEqualTo(
+          tester.getRect(find.byKey(const Key('search_show_masters_cta'))).top,
+        ),
+      );
+      // The status bar is really there.
+      expect(tester.getRect(find.byType(ListView).first).top, 56 + 28);
+      expect(page.maxScrollExtent, category ? closeTo(50, 1) : 0);
+    });
+  }
+
+  testWidgets('the services sheet covers the nav bar', (tester) async {
+    await _pumpShell(
+      tester,
+      initialLocation: RouteNames.clientSearch,
+      searchPage: const ClientSearchScreen(),
+      extraOverrides: _searchOverrides(withServices: true),
+    );
+    await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('search_services_value')));
+    await tester.pumpAndSettle();
+
+    final Offset disc = tester.getCenter(_disc);
+    expect(find.byKey(const Key('services_sheet_done')), findsOneWidget);
+    expect(_disc.hitTestable(), findsNothing);
+    expect(
+      tester.getRect(find.byType(ServicesSheet)).bottom,
+      greaterThan(disc.dy),
+    );
   });
 
   testWidgets('«show masters» on search stays above the centre button', (

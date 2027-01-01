@@ -52,10 +52,8 @@ enum SearchQueryOutcome {
 /// constant name the `?sort=` query param binds to — caller text never reaches
 /// an `ORDER BY` server-side (the enum binding is the injection control).
 ///
-/// Salon side: the backend honours [priceAsc]/[priceDesc] as a price-band
-/// ordering but falls back to name order for [ratingDesc]/[reviewsDesc] (salons
-/// have no per-row rating/review column to sort on cheaply). The client sends
-/// the same enum regardless; the fallback is the backend's concern.
+/// Both endpoints sort their own pages by it; the app joins the two streams
+/// with the same order (`mergeSearchResults`).
 enum SearchSort {
   /// Highest average rating first. The default ordering.
   ratingDesc('RATING_DESC'),
@@ -74,6 +72,9 @@ enum SearchSort {
   /// The backend enum constant name this option binds to on the wire.
   final String wireValue;
 }
+
+/// The rating floors the client can choose (phase 767, D1); null = any rating.
+const List<double> kSearchRatingFloors = <double>[4, 4.5];
 
 /// The discovery filter set built by the search UI.
 ///
@@ -146,26 +147,25 @@ abstract class SearchFilters with _$SearchFilters {
     /// Result ordering. Defaults to [SearchSort.ratingDesc] (the backend
     /// default), so it is always forwarded — never null.
     @Default(SearchSort.ratingDesc) SearchSort sort,
+
+    /// Phase 762 (D4) — the chosen Kyiv days, both or neither: plain date
+    /// tokens without time. One day is `dateFrom == dateTo`. Part of the
+    /// provider key, so every period has its own list.
+    DateTime? dateFrom,
+
+    DateTime? dateTo,
   }) = _SearchFilters;
 
   const SearchFilters._();
 
-  /// Number of distinct active filter facets, used to render the «(N)» badge
-  /// next to the results top-bar filter icon.
+  /// Number of distinct active filter facets, used for the «(N)» at the filter
+  /// icon of the results header.
   ///
-  /// Each facet contributes at most 1: region, city, district, category, the
-  /// per-service selection (any number of slugs counts once), and the price
-  /// band (a min and/or a max counts once). [query] and [sort] are NOT facets,
-  /// so the count maxes out at 6.
-  ///
-  /// Why [query] stays OUT even though the results screen now hosts a live
-  /// search field: the badge exists to summarise the facets that are otherwise
-  /// INVISIBLE on the results screen — the ones that live behind the filter
-  /// icon. The query is the one facet that is fully visible there, echoed both
-  /// as the field's text and as the applied-query chip beneath it. Counting it
-  /// would report the same state twice and make «(1)» ambiguous between "a
-  /// hidden filter is on" and "you typed something". [sort] is excluded for the
-  /// same reason (it has its own always-visible pill).
+  /// Each facet contributes at most 1: city, district, category, the
+  /// per-service selection (any number of slugs counts once), the price band
+  /// (a min and/or a max counts once) and the rating floor. The badge says how much is set on
+  /// the filters page behind the icon, so [query] and [sort] (both always
+  /// visible in the header) are not counted.
   int get activeFilterCount {
     var count = 0;
     if (cityId != null) count++;
@@ -173,7 +173,20 @@ abstract class SearchFilters with _$SearchFilters {
     if (categoryKey != null) count++;
     if (serviceTypeSlugs.isNotEmpty) count++;
     if (minPrice != null || maxPrice != null) count++;
+    if (minRating != null) count++;
     return count;
+  }
+
+  /// Phase 762 (D7) — these filters as they stand on [today] (a Kyiv date
+  /// token): a period wholly past is removed, one that began before today
+  /// starts today. `this` when nothing has to change.
+  SearchFilters withDatesFrom(DateTime today) {
+    final DateTime? from = dateFrom;
+    final DateTime? to = dateTo;
+    if (from == null || to == null) return this;
+    if (to.isBefore(today)) return copyWith(dateFrom: null, dateTo: null);
+    if (from.isBefore(today)) return copyWith(dateFrom: today);
+    return this;
   }
 }
 

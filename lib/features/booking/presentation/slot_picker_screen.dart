@@ -37,6 +37,7 @@
 
 import 'dart:async';
 
+import 'package:beautica_mobile/shared/time/client_booking_horizon.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -107,7 +108,7 @@ VoidCallback? _slotMasterTap(
 /// step. Returns `null` unless [BookingSlotPickerArgs.allowAddHours] (client
 /// mode never gets the add-hours affordance, even if an effective-schedule map
 /// were somehow present). For the provider walk-in chain a day is tappable when
-/// it is in the future, within [kAddHoursHorizonDays], and the provider's
+/// it is in the future, within [clientBookingLastDay], and the provider's
 /// effective schedule for it is LOADED and knows the day. While the month is
 /// still loading the predicate is false (no dead tap). Past / beyond-horizon
 /// days stay untappable.
@@ -120,11 +121,7 @@ bool Function(DateTime)? addHoursTappablePredicate(
   List<EffectiveDay>? effectiveDays,
 ) {
   if (!args.allowAddHours) return null;
-  final DateTime horizon = DateTime(
-    today.year,
-    today.month,
-    today.day + kAddHoursHorizonDays,
-  );
+  final DateTime horizon = clientBookingLastDay(today);
   int key(DateTime d) => d.year * 10000 + d.month * 100 + d.day;
   final Map<int, EffectiveDay> byDay = <int, EffectiveDay>{
     if (effectiveDays != null)
@@ -146,10 +143,6 @@ class SlotDateScreen extends ConsumerStatefulWidget {
 }
 
 class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
-  /// Booking horizon — 3 months out. Matches the master schedule's own
-  /// period-range picker horizon; no backend signal dictates a different cap.
-  static const int _horizonMonths = 3;
-
   /// "Today", Kyiv-anchored — RE-DERIVED on every read, never captured once.
   ///
   /// Kyiv-anchored (backlog :226): slot availability is a Kyiv-day concept on
@@ -178,8 +171,11 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
 
   DateTime _firstMonth(DateTime today) => DateTime(today.year, today.month, 1);
 
-  DateTime _lastMonth(DateTime today) =>
-      DateTime(today.year, today.month + _horizonMonths, 1);
+  /// The month of [clientBookingLastDay], the one booking horizon.
+  DateTime _lastMonth(DateTime today) {
+    final DateTime last = clientBookingLastDay(today);
+    return DateTime(last.year, last.month, 1);
+  }
 
   /// Backing store for [_visibleMonth] — the month the user has paged to.
   late DateTime _pagedMonth;
@@ -191,7 +187,7 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
   /// with its «prev» arrow already disabled.
   ///
   /// Only the LOWER bound is clamped here. [_lastMonth] is
-  /// `today + _horizonMonths`, so the very rollover that pushes the floor up
+  /// the booking horizon's month, so the very rollover that pushes the floor up
   /// pushes the ceiling up by the same month — it only ever moves FORWARD.
   /// [_pagedMonth] is never written above it: «next» is wired to `null` once
   /// the visible month reaches it (see [_calendarBody]), and `initState`
@@ -231,7 +227,7 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
     _pagedMonth = beyondHorizon ? lastMonth : (seedMonth ?? _firstMonth(today));
     if (createSeed != null) {
       _seedDaySub = ref.listenManual<AsyncValue<List<WorkingDay>>>(
-        workingDaysProvider(_workingDaysQuery(_visibleMonth(_today))),
+        workingDaysProvider(_workingDaysQuery(_visibleMonth(today), today)),
         (_, AsyncValue<List<WorkingDay>> next) =>
             _onSeedWorkingDays(createSeed, next),
         fireImmediately: true,
@@ -337,7 +333,7 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
         await ref.read(
           effectiveScheduleProvider(
             _addHoursScope(),
-            addHoursMonthRange(day),
+            addHoursMonthRange(day, clientBookingLastDay(_today)),
           ).future,
         ),
         day,
@@ -397,8 +393,13 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
   /// the whole independent-master flow (slot fetch in [_selectDay] + booking
   /// creation in [SlotTimeScreen._confirm] both key off it), so gating the
   /// calendar on the same id keeps all three consistent.
-  WorkingDaysQuery _workingDaysQuery(DateTime visibleMonth) =>
-      workingDaysQueryFor(widget.args, visibleMonth, serviceIds: _serviceIds);
+  WorkingDaysQuery _workingDaysQuery(DateTime visibleMonth, DateTime today) =>
+      workingDaysQueryFor(
+        widget.args,
+        visibleMonth,
+        serviceIds: _serviceIds,
+        notAfter: clientBookingLastDay(today),
+      );
 
   /// The visit's ordered service ids — the single availability request and the
   /// eventual `POST /appointments` both key off this exact ordered list.
@@ -426,8 +427,10 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
     final Map<int, bool> workingByDay = <int, bool>{
       for (final WorkingDay w in days) _dayKey(w.date): w.working,
     };
+    // Once per build, not per cell: the last month holds days past it.
+    final DateTime last = clientBookingLastDay(today);
     return (DateTime day) {
-      if (day.isBefore(today)) return false;
+      if (day.isBefore(today) || day.isAfter(last)) return false;
       return workingByDay[_dayKey(day)] ?? false;
     };
   }
@@ -526,7 +529,7 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
     // visible month, re-derived (and re-watched) whenever `visibleMonth`
     // changes — see `_workingDaysQuery`.
     final AsyncValue<List<WorkingDay>> workingDaysAsync = ref.watch(
-      workingDaysProvider(_workingDaysQuery(visibleMonth)),
+      workingDaysProvider(_workingDaysQuery(visibleMonth, today)),
     );
     // M559 — only the provider walk-in chain watches the effective schedule
     // (day kind for the add-hours popup); every other picker skips it.
@@ -540,7 +543,7 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
                       authProvider.select(authUserRoleSettledOrNull),
                     ),
                   ),
-                  addHoursMonthRange(visibleMonth),
+                  addHoursMonthRange(visibleMonth, clientBookingLastDay(today)),
                 ),
               )
               .value
@@ -669,7 +672,7 @@ class _SlotDateScreenState extends ConsumerState<SlotDateScreen> {
         // keeps its pre-341 plain-autoDispose semantics (immediate disposal
         // once unwatched, no queued-disposal race to lose).
         onRetry: () => ref.invalidate(
-          workingDaysProvider(_workingDaysQuery(visibleMonth)),
+          workingDaysProvider(_workingDaysQuery(visibleMonth, today)),
         ),
       );
     }
@@ -917,7 +920,10 @@ class SlotTimeScreen extends ConsumerWidget {
                 args,
                 role: ref.watch(authProvider.select(authUserRoleSettledOrNull)),
               ),
-              addHoursMonthRange(selectedDate),
+              addHoursMonthRange(
+                selectedDate,
+                clientBookingLastDay(kyivToday(ref.read(clockProvider))),
+              ),
             ).select(
               (AsyncValue<List<EffectiveDay>> a) =>
                   effectiveDayFor(a.value, selectedDate),
@@ -944,6 +950,7 @@ class SlotTimeScreen extends ConsumerWidget {
         : formatBookingWindow(
             selectedSlot.startAt,
             selectedSlot.startAt.add(Duration(minutes: totalMinutes)),
+            now: ref.read(clockProvider)(),
           );
 
     return Scaffold(

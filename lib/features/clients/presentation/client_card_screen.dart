@@ -94,6 +94,7 @@ import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/feedback/show_velvet_snack.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
 import 'package:beautica_mobile/shared/formatters/booking_price_labels.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 import 'package:beautica_mobile/shared/time/time_zones.dart';
 import 'package:beautica_mobile/shared/validators/uuid_validator.dart';
 import 'package:beautica_mobile/shared/widgets/error_state.dart';
@@ -1118,7 +1119,7 @@ class _Node extends StatelessWidget {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final ClientVisitItem booking = visit.items.first;
     final String when =
-        '${upcoming ? formatFullDate(booking.startsAt) : formatBookingDayHeader(booking.startsAt)}, '
+        '${upcoming ? formatFullDate(booking.startsAt, now: clockNow(context)) : formatBookingDayHeader(booking.startsAt)}, '
         '${formatSlotTime(booking.startsAt)}';
     final String price = switch (booking.price) {
       final double p? => formatBookingPrice(

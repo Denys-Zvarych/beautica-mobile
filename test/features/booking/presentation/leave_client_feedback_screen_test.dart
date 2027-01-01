@@ -40,6 +40,7 @@ import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/booking_detail_notifier.dart';
+import 'package:beautica_mobile/features/booking/application/leave_client_feedback_notifier.dart';
 import 'package:beautica_mobile/features/booking/application/pending_booking_actions_count.dart';
 import 'package:beautica_mobile/features/booking/data/booking_providers.dart';
 import 'package:beautica_mobile/features/booking/data/booking_repository.dart';
@@ -222,7 +223,54 @@ class _CountingClientRepository
 AppLocalizations _l10n(WidgetTester tester) =>
     AppLocalizations.of(tester.element(find.byType(LeaveClientFeedbackScreen)));
 
+List<String> _labels(AppLocalizations l10n) => <String>[
+  l10n.clientReviewRatingLabel1,
+  l10n.clientReviewRatingLabel2,
+  l10n.clientReviewRatingLabel3,
+  l10n.clientReviewRatingLabel4,
+  l10n.clientReviewRatingLabel5,
+];
+
 void main() {
+  // Phase 780 — the page is closed (push, sign-out) mid-request.
+  for (final bool fails in <bool>[false, true]) {
+    test('page closed during the request, then '
+        '${fails ? 'a failure' : 'success'}: submit completes without a '
+        'throw', () async {
+      final _MockClientReviewRepository repo = _MockClientReviewRepository();
+      final Completer<void> gate = Completer<void>();
+      when(
+        () => repo.createClientReview(
+          bookingId: any(named: 'bookingId'),
+          rating: any(named: 'rating'),
+          comment: any(named: 'comment'),
+        ),
+      ).thenAnswer((_) => gate.future);
+      final ProviderContainer container = ProviderContainer(
+        overrides: [clientReviewRepositoryProvider.overrideWithValue(repo)],
+      );
+      addTearDown(container.dispose);
+      final ProviderSubscription<AsyncValue<void>> sub = container.listen(
+        leaveClientFeedbackProvider,
+        (_, _) {},
+      );
+      await container.read(leaveClientFeedbackProvider.future);
+      final Future<void> result = container
+          .read(leaveClientFeedbackProvider.notifier)
+          .submit(bookingId: 'b-1', rating: 5);
+      sub.close();
+      await container.pump();
+      expect(container.exists(leaveClientFeedbackProvider), isFalse);
+
+      if (fails) {
+        gate.completeError(const NetworkFailure());
+      } else {
+        gate.complete();
+      }
+      await expectLater(result, completes);
+    });
+  }
+
   group('LeaveClientFeedbackScreen — form + submit', () {
     /// Boots a two-route GoRouter (`/host` ⇄ the real client-review route)
     /// with the screen already PUSHED onto `/host` (so `context.pop()` has a
@@ -348,6 +396,47 @@ void main() {
         ),
       ).called(1);
     });
+
+    // The shared star row on a narrow phone.
+    for (final (double width, double scale, double box)
+        in <(double, double, double)>[
+          (320, 1, 48),
+          (320, 1.3, 48),
+          (360, 1, 52),
+        ]) {
+      testWidgets('$width dp, text $scale: no overflow; five $box x 52 stars, '
+          'each picks its value', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 640);
+        addTearDown(tester.view.reset);
+        await pumpFeedback(tester, detail: (ref) async => _booking());
+        expect(tester.takeException(), isNull);
+
+        for (int n = 1; n <= 5; n++) {
+          final Finder star = find.byKey(ValueKey<String>('review-star-$n'));
+          await Scrollable.ensureVisible(tester.element(star), alignment: 0.5);
+          await tester.pumpAndSettle();
+          final Rect rect = tester.getRect(star);
+          expect(rect.size, Size(box, 52));
+          expect(
+            rect.left,
+            moreOrLessEquals(width / 2 - box * 2.5 + box * (n - 1)),
+          );
+          expect(
+            tester.getSize(
+              find.descendant(of: star, matching: findAssetStar()),
+            ),
+            const Size.square(40),
+          );
+          await tester.tap(star);
+          await tester.pumpAndSettle();
+          expect(find.text(_labels(_l10n(tester))[n - 1]), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     testWidgets('submit is disabled at rating 0 and enabled after a star tap', (
       tester,

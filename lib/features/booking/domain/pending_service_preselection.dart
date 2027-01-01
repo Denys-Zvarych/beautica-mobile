@@ -36,13 +36,18 @@ abstract class PendingServicePreselection with _$PendingServicePreselection {
     /// booking screen consumes the payload only when its own target id matches.
     required String targetId,
 
-    /// Exact platform service-type slugs to pre-check. Empty is never stored
-    /// (the setter is only called when a service filter is active).
+    /// Exact platform service-type slugs to pre-check. Empty when the search
+    /// had only a date: the readers then check nothing.
     required Set<String> serviceTypeSlugs,
 
     /// Resolved Ukrainian display names for [serviceTypeSlugs]. Defensive
     /// fallback only — matched against a catalogue tile's service-type name
     /// when that tile has no slug of its own. Prefer the slug.
     required Set<String> serviceTypeLabels,
+
+    /// Phase 763 — the first searched day (`SearchFilters.dateFrom`, a Kyiv
+    /// date token). The booking calendar opens on its month; no day is
+    /// selected. Null when the search had no date.
+    DateTime? searchedDay,
   }) = _PendingServicePreselection;
 }

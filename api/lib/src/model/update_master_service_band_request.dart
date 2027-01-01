@@ -18,10 +18,10 @@ part 'update_master_service_band_request.g.dart';
 /// * [durationOverrideMinutes]
 /// * [clearBand]
 /// * [clearDurationOverride]
-/// * [notEmpty]
 /// * [clearBandCoherent]
 /// * [clearDurationOverrideCoherent]
 /// * [bandLegal]
+/// * [notEmpty]
 @BuiltValue()
 abstract class UpdateMasterServiceBandRequest
     implements
@@ -46,9 +46,6 @@ abstract class UpdateMasterServiceBandRequest
   @BuiltValueField(wireName: r'clearDurationOverride')
   bool? get clearDurationOverride;
 
-  @BuiltValueField(wireName: r'notEmpty')
-  bool? get notEmpty;
-
   @BuiltValueField(wireName: r'clearBandCoherent')
   bool? get clearBandCoherent;
 
@@ -57,6 +54,9 @@ abstract class UpdateMasterServiceBandRequest
 
   @BuiltValueField(wireName: r'bandLegal')
   bool? get bandLegal;
+
+  @BuiltValueField(wireName: r'notEmpty')
+  bool? get notEmpty;
 
   UpdateMasterServiceBandRequest._();
 
@@ -131,13 +131,6 @@ class _$UpdateMasterServiceBandRequestSerializer
         specifiedType: const FullType(bool),
       );
     }
-    if (object.notEmpty != null) {
-      yield r'notEmpty';
-      yield serializers.serialize(
-        object.notEmpty,
-        specifiedType: const FullType(bool),
-      );
-    }
     if (object.clearBandCoherent != null) {
       yield r'clearBandCoherent';
       yield serializers.serialize(
@@ -156,6 +149,13 @@ class _$UpdateMasterServiceBandRequestSerializer
       yield r'bandLegal';
       yield serializers.serialize(
         object.bandLegal,
+        specifiedType: const FullType(bool),
+      );
+    }
+    if (object.notEmpty != null) {
+      yield r'notEmpty';
+      yield serializers.serialize(
+        object.notEmpty,
         specifiedType: const FullType(bool),
       );
     }
@@ -227,13 +227,6 @@ class _$UpdateMasterServiceBandRequestSerializer
           ) as bool;
           result.clearDurationOverride = valueDes;
           break;
-        case r'notEmpty':
-          final valueDes = serializers.deserialize(
-            value,
-            specifiedType: const FullType(bool),
-          ) as bool;
-          result.notEmpty = valueDes;
-          break;
         case r'clearBandCoherent':
           final valueDes = serializers.deserialize(
             value,
@@ -254,6 +247,13 @@ class _$UpdateMasterServiceBandRequestSerializer
             specifiedType: const FullType(bool),
           ) as bool;
           result.bandLegal = valueDes;
+          break;
+        case r'notEmpty':
+          final valueDes = serializers.deserialize(
+            value,
+            specifiedType: const FullType(bool),
+          ) as bool;
+          result.notEmpty = valueDes;
           break;
         default:
           unhandled.add(key);

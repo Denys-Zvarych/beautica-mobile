@@ -92,6 +92,7 @@ Future<GoRouter> pumpAuthedRouter(
   WidgetTester tester,
   SettableAuthNotifier auth, {
   List<Object> overrides = const <Object>[],
+  List<ServiceCategoryOption> categories = const <ServiceCategoryOption>[],
 }) async {
   final ProviderContainer container = makeTestContainer(
     retry: (_, _) => null,
@@ -104,9 +105,7 @@ Future<GoRouter> pumpAuthedRouter(
       dioProvider.overrideWithValue(
         Dio()..httpClientAdapter = _OfflineAdapter(),
       ),
-      approvedCategoriesProvider.overrideWith(
-        (ref) async => const <ServiceCategoryOption>[],
-      ),
+      approvedCategoriesProvider.overrideWith((ref) async => categories),
       wishlistProvider.overrideWith(_SettledWishlistNotifier.new),
       myRatingProvider.overrideWith((ref) async => const ClientRating()),
       ...overrides,

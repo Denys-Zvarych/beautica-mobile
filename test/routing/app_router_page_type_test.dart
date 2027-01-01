@@ -32,7 +32,8 @@ import 'package:beautica_mobile/features/booking/domain/create_master_booking_re
 import 'package:beautica_mobile/features/schedule/presentation/master_schedule_screen.dart';
 import 'package:beautica_mobile/routing/app_router.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
-import 'package:flutter/widgets.dart';
+import 'package:beautica_mobile/routing/tab_root_page.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -99,6 +100,29 @@ ProviderContainer _makeContainer({AsyncValue<AuthSession>? session}) {
 
 /// Recursively searches [routes] for a [GoRoute] whose `path` equals [path].
 /// Returns `null` if not found.
+/// The page a tab-root route builds.
+Page<void> _tabPage(GoRoute route) =>
+    route.pageBuilder!(_NeverUsedBuildContext(), _FakeTabState()) as Page<void>;
+
+/// The screen inside that page.
+Widget _tabScreen(GoRoute route) =>
+    ((_tabPage(route) as TabRootPage<void>).child as Builder).builder(
+      _NeverUsedBuildContext(),
+    );
+
+class _FakeTabState extends Fake implements GoRouterState {
+  @override
+  String? get name => null;
+  @override
+  String? get path => '/tab';
+  @override
+  ValueKey<String> get pageKey => const ValueKey<String>('/tab');
+  @override
+  Map<String, String> get pathParameters => const <String, String>{};
+  @override
+  Uri get uri => Uri(path: '/tab');
+}
+
 GoRoute? _findRoute(List<RouteBase> routes, String path) {
   for (final route in routes) {
     if (route is GoRoute) {
@@ -159,11 +183,6 @@ class _WalkInGoRouterState extends Fake implements GoRouterState {
   Uri get uri => Uri.parse('/master/bookings/new');
 }
 
-class _NeverUsedGoRouterState extends Fake implements GoRouterState {
-  @override
-  Uri get uri => Uri.parse('/schedule');
-}
-
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -184,7 +203,7 @@ void main() {
 
       // SB-1 — /services
       test(
-        'SB-1: RouteNames.services (/services) uses builder: not pageBuilder:',
+        'SB-1: RouteNames.services (/services) is a TabRootPage (a MaterialPage)',
         () {
           final route = _findRoute(
             router.configuration.routes,
@@ -197,22 +216,12 @@ void main() {
                 'RouteNames.services (${RouteNames.services}) must be '
                 'registered in appRouter',
           );
-          expect(
-            route!.builder,
-            isNotNull,
-            reason:
-                '/services must use builder: so go_router wraps it in a '
-                'MaterialPage — the only page type that honors the theme\'s '
-                'CupertinoPageTransitionsBuilder and installs the swipe-back gesture',
-          );
-          expect(
-            route.pageBuilder,
-            isNull,
-            reason:
-                '/services must NOT use pageBuilder: — a CustomTransitionPage '
-                'returned by _instantPage() overrides the theme builder and '
-                'suppresses the swipe-back gesture',
-          );
+          // Phase 752 — a tab root: a [TabRootPage], which is a MaterialPage, so
+          // the pushed page keeps the theme's swipe-back.
+          expect(route!.builder, isNull);
+          final Page<void> page = _tabPage(route);
+          expect(page, isA<TabRootPage<void>>());
+          expect(page, isA<MaterialPage<void>>());
         },
       );
 
@@ -490,39 +499,25 @@ void main() {
       // /salons/:salonId and /masters/:masterId. `context.go(RouteNames.masterSchedule)`
       // elsewhere (the weekly editor's save/cancel returns) is unaffected by
       // this contract, since `.go` replaces the stack regardless of page type.
-      test(
-        'SB-10: RouteNames.masterSchedule (/schedule) uses builder: not pageBuilder:',
-        () {
-          final route = _findRoute(
-            router.configuration.routes,
-            RouteNames.masterSchedule,
-          );
-          expect(
-            route,
-            isNotNull,
-            reason:
-                'RouteNames.masterSchedule (${RouteNames.masterSchedule}) must '
-                'be registered in appRouter',
-          );
-          expect(
-            route!.builder,
-            isNotNull,
-            reason:
-                '/schedule must use builder: so go_router wraps it in a '
-                'MaterialPage — the only page type that honors the theme\'s '
-                'CupertinoPageTransitionsBuilder and installs the swipe-back '
-                'gesture when pushed from the profile bottom-nav "Календар" tile',
-          );
-          expect(
-            route.pageBuilder,
-            isNull,
-            reason:
-                '/schedule must NOT use pageBuilder: — a CustomTransitionPage '
-                'returned by _instantPage() overrides the theme builder and '
-                'suppresses the swipe-back gesture',
-          );
-        },
-      );
+      test('SB-10: RouteNames.masterSchedule (/schedule) is a TabRootPage', () {
+        final route = _findRoute(
+          router.configuration.routes,
+          RouteNames.masterSchedule,
+        );
+        expect(
+          route,
+          isNotNull,
+          reason:
+              'RouteNames.masterSchedule (${RouteNames.masterSchedule}) must '
+              'be registered in appRouter',
+        );
+        // Phase 752 — a tab root: a [TabRootPage], which is a MaterialPage, so
+        // the pushed page keeps the theme's swipe-back.
+        expect(route!.builder, isNull);
+        final Page<void> page = _tabPage(route);
+        expect(page, isA<TabRootPage<void>>());
+        expect(page, isA<MaterialPage<void>>());
+      });
     },
   );
 
@@ -849,17 +844,8 @@ void main() {
               '(${RouteNames.salonMasterSchedule}) must be registered in '
               'appRouter',
         );
-        expect(
-          route!.builder,
-          isNotNull,
-          reason: '/staff/schedule must use builder: (MaterialPage)',
-        );
-        expect(route.pageBuilder, isNull);
-
-        final Widget built = route.builder!(
-          _NeverUsedBuildContext(),
-          _NeverUsedGoRouterState(),
-        );
+        expect(route!.builder, isNull);
+        final Widget built = _tabScreen(route);
         expect(
           built,
           isA<MasterScheduleScreen>(),
@@ -870,6 +856,22 @@ void main() {
         );
       });
 
+      test('PT-2a: the SALON_MASTER tabs shell page is a TabRootPage', () {
+        final ShellRoute shell = router.configuration.routes
+            .whereType<ShellRoute>()
+            .singleWhere(
+              (ShellRoute r) =>
+                  _findRoute(r.routes, RouteNames.salonMasterProfile) != null,
+            );
+        expect(shell.builder, isNull);
+        final Page<dynamic> page = shell.pageBuilder!(
+          _NeverUsedBuildContext(),
+          _FakeTabState(),
+          const SizedBox(),
+        );
+        expect(page, isA<TabRootPage<void>>());
+      });
+
       test('PT-2: RouteNames.masterSchedule (/schedule) ALSO builds a '
           'MasterScheduleScreen — both routes share one widget tree', () {
         final route = _findRoute(
@@ -877,10 +879,7 @@ void main() {
           RouteNames.masterSchedule,
         );
         expect(route, isNotNull);
-        final Widget built = route!.builder!(
-          _NeverUsedBuildContext(),
-          _NeverUsedGoRouterState(),
-        );
+        final Widget built = _tabScreen(route!);
         expect(built, isA<MasterScheduleScreen>());
       });
     },
@@ -911,7 +910,7 @@ void main() {
     });
 
     test('PT-3: RouteNames.salonMasterServices is registered as a '
-        'TOP-LEVEL route using builder: (MaterialPage)', () {
+        'TOP-LEVEL tab-root route', () {
       final route = _findRoute(
         router.configuration.routes,
         RouteNames.salonMasterServices,
@@ -924,17 +923,8 @@ void main() {
             '(${RouteNames.salonMasterServices}) must be registered in '
             'appRouter',
       );
-      expect(
-        route!.builder,
-        isNotNull,
-        reason: '/staff/services must use builder: (MaterialPage)',
-      );
-      expect(route.pageBuilder, isNull);
-
-      final Widget built = route.builder!(
-        _NeverUsedBuildContext(),
-        _NeverUsedGoRouterState(),
-      );
+      expect(route!.builder, isNull);
+      final Widget built = _tabScreen(route);
       expect(
         built.runtimeType.toString(),
         '_SalonMasterOwnServicesRoute',

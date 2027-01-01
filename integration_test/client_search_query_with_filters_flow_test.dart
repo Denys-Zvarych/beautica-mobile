@@ -24,10 +24,9 @@
 // This is not the banned pump-as-sleep idiom — a bounded pump is the only
 // deterministic way to advance a screen that never goes quiescent.
 //
-// PRICE BOUND: the slider drag sets `minPrice` (measured: 5500.0 for a -160 dx
-// drag), NOT `maxPrice`. The assertions derive the expected bound from the filter
-// set the screen actually received rather than hard-coding either the key or the
-// number, so a change to the slider's geometry cannot make them vacuous.
+// PRICE BOUND: the MAX thumb is dragged to an absolute price, so the result does
+// not depend on the screen width. The assertions still derive the expected bound
+// from the filter set the screen actually received.
 //
 // KEY POLICY: every interaction is key-based. No content assertions — this file
 // asserts wire + state only.
@@ -35,12 +34,15 @@
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/discovery/domain/search_filters.dart';
 import 'package:beautica_mobile/features/discovery/presentation/search_results_screen.dart';
+import 'package:beautica_mobile/features/discovery/presentation/state/search_filters_controller.dart';
+import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
 import '../test/helpers/overflow_guard.dart';
+import '../test/helpers/slider_geometry.dart';
 import 'support/app_harness.dart';
 
 void main() {
@@ -48,6 +50,12 @@ void main() {
 
   setUp(installOverflowGuard);
   tearDown(AppHarness.tearDownHarness);
+
+  /// Hryvnias, like the slider and the sent `maxPrice`.
+  const int seededMasterPrice = 1000;
+
+  /// A multiple of the 500-₴ step, above [seededMasterPrice], below the ceiling.
+  const double targetMaxPrice = 3000;
 
   /// Bounded replacement for `pumpAndSettle` on the results screen (see header).
   Future<void> settleResults(WidgetTester tester) async {
@@ -124,11 +132,30 @@ void main() {
     await tester.pumpAndSettle();
 
     await ensureVisibleByKey(tester, 'search_price_slider');
-    await tester.drag(
-      find.byKey(const Key('search_price_slider')),
-      const Offset(-160, 0),
+    final Finder slider = find.byKey(const Key('search_price_slider'));
+    final Rect sliderRect = tester.getRect(slider);
+    // Start inside the MAX thumb's hit region: from the centre both thumbs tie.
+    final Offset dragStart = Offset(
+      sliderRect.right - 16,
+      sliderRect.center.dy,
     );
+    final double targetX = sliderTargetX(
+      sliderRect,
+      targetMaxPrice / kSearchPriceCeiling,
+    );
+    await tester.dragFrom(dragStart, Offset(targetX - dragStart.dx, 0));
     await tester.pumpAndSettle();
+
+    final double max = tester.widget<RangeSlider>(slider).values.end;
+    expect(max, greaterThan(0), reason: 'the drag must leave a usable max');
+    expect(
+      max,
+      allOf(
+        greaterThanOrEqualTo(seededMasterPrice),
+        lessThan(kSearchPriceCeiling),
+      ),
+      reason: 'the max must keep the seeded master and still be a bound',
+    );
 
     // The CTA is a sticky footer OUTSIDE the scrollable body, so it needs no
     // ensureVisible regardless of how far the body is scrolled.
@@ -263,6 +290,74 @@ void main() {
             'the CLIENT search journey must not touch GET /masters/me '
             '(403 decoupling regression)',
       );
+    },
+    timeout: const Timeout(Duration(seconds: 120)),
+  );
+
+  testWidgets(
+    'a word without a hit: «Очистити пошук» shows results with the same filters',
+    (tester) async {
+      // One master that only the word «манікюр» (or no word) finds; its city,
+      // category and price pass the filters below.
+      final fb = FakeBackend()
+        ..currentRole = UserRole.client
+        ..seedSearchCatalog(
+          masters: <Map<String, dynamic>>[
+            <String, dynamic>{
+              'masterId': 'master-aaa',
+              'firstName': 'Марія',
+              'lastName': 'Іванюк',
+              'minEffectivePrice': seededMasterPrice,
+              '_text': 'манікюр',
+              '_cityId': 'city-kyiv',
+              '_category': 'NAILS',
+            },
+          ],
+          salons: <Map<String, dynamic>>[],
+        );
+      await AppHarness.boot(tester, fb);
+      await AppHarness.loginAs(tester, fb, UserRole.client);
+      // fixed-wait-ok: real-async boot; no single pump-until condition exists.
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await tester.tap(find.byKey(const Key('client-nav-search-center')));
+      // fixed-wait-ok: multi-endpoint fan-out precedes an interactive screen.
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+
+      await assembleAndPush(tester, term: 'абвгд');
+      final SearchFilters filters = receivedFilters(tester);
+      expect(
+        find.text(
+          lookupAppLocalizations(const Locale('uk')).searchResultsEmptyQuery,
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byKey(const Key('results_empty_action')));
+      await settleResults(tester);
+
+      expect(find.byKey(const Key('results_empty')), findsNothing);
+      expect(find.byKey(const Key('master_card_master-aaa')), findsOne);
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: find.byKey(const Key('search_query_field')),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .controller
+            .text,
+        isEmpty,
+      );
+      for (final Map<String, dynamic>? sent in <Map<String, dynamic>?>[
+        fb.lastSearchMastersQueryMap,
+        fb.lastSearchSalonsQueryMap,
+      ]) {
+        expect(sent!['q'], isNull);
+        expect(sent['location.cityId'], 'city-kyiv');
+        expect(sent['category'], filters.categoryKey);
+        expectPriceBounds(sent, filters, 'search');
+      }
     },
     timeout: const Timeout(Duration(seconds: 120)),
   );

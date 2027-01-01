@@ -15,6 +15,7 @@
 // `BookingDetailScreen` uses) so the resolved value — the exact payload
 // `BookingRepository.cancelBooking` receives — is asserted at the source.
 
+import 'package:beautica_mobile/core/time/clock_provider.dart';
 import 'package:beautica_mobile/features/booking/domain/booking.dart';
 import 'package:beautica_mobile/features/booking/domain/booking_status.dart';
 import 'package:beautica_mobile/features/booking/presentation/widgets/cancel_booking_dialog.dart';
@@ -24,8 +25,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../../../helpers/pump_app.dart';
 
-Booking _booking() {
-  final DateTime start = DateTime.utc(2026, 7, 20, 15);
+Booking _booking([DateTime? at]) {
+  final DateTime start = at ?? DateTime.utc(2026, 7, 20, 15);
   return Booking(
     id: 'b1',
     masterId: 'm1',
@@ -49,6 +50,7 @@ void main() {
   Future<void> pumpDialog(
     WidgetTester tester, {
     required void Function(String?) onResolved,
+    DateTime? at,
   }) async {
     // Tall surface so the whole dialog (incl. the bottom «Не скасовувати» button)
     // is on-screen and hit-testable without scrolling.
@@ -65,7 +67,7 @@ void main() {
               onPressed: () async {
                 final String? r = await showCancelBookingDialog(
                   context,
-                  _booking(),
+                  _booking(at),
                 );
                 onResolved(r);
               },
@@ -74,6 +76,9 @@ void main() {
           ),
         ),
       ),
+      overrides: <Object>[
+        clockProvider.overrideWithValue(() => DateTime.utc(2026, 6, 15, 12)),
+      ],
     );
     await tester.tap(find.byKey(const Key('open')));
     await tester.pumpAndSettle();
@@ -82,6 +87,19 @@ void main() {
 
   AppLocalizations l10nOf(WidgetTester tester) =>
       AppLocalizations.of(tester.element(find.byKey(const Key('open'))));
+
+  testWidgets('a booking in another year reads with its year (778 D1)', (
+    tester,
+  ) async {
+    await pumpDialog(
+      tester,
+      at: DateTime.utc(2027, 3, 9, 8),
+      onResolved: (_) {},
+    );
+
+    // i18n-finder-ok: the date label under test
+    expect(find.text('вівторок, 9 березня 2027'), findsOneWidget);
+  });
 
   testWidgets(
     'the note field shows only its label + input + counter — the removed '

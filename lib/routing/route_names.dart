@@ -230,8 +230,8 @@ abstract final class RouteNames {
   /// ([salonBookingMasters]) instead — a screen that already IS "the salon's
   /// masters who perform the selected service(s)" — so the parameter, its
   /// query assembly and the screen-side seed were all deleted as redundant.
-  /// The in-profile service→masters filter reachable by TAPPING a service in
-  /// the "Послуги" tab is a separate, unaffected feature.
+  /// Each service on the profile's "Послуги" tab has its own book button that
+  /// pushes that same step (phase 699).
   static String salonPublicProfile(String salonId) =>
       '/salons/${Uri.encodeComponent(salonId)}';
 

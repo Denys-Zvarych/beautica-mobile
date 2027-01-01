@@ -96,6 +96,8 @@ import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'package:beautica_mobile/core/theme/velvet_text.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/shared/formatters/booking_date_labels.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
+import 'package:beautica_mobile/shared/time/kyiv_day.dart';
 
 import '../../domain/booking.dart';
 import '../../domain/booking_display_x.dart';
@@ -174,6 +176,7 @@ class _BookingCardState extends State<BookingCard> {
   AppLocalizations? _memoL10n;
   BookingStatusVisual? _memoVisual;
   String? _memoLabel;
+  int? _memoYear;
 
   @override
   void dispose() {
@@ -222,16 +225,20 @@ class _BookingCardState extends State<BookingCard> {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final DateTime now = clockNow(context);
+    final int kyivYear = kyivDayOf(now).year;
     if (_memoVisual == null ||
+        _memoYear != kyivYear ||
         _memoL10n != l10n ||
         !identical(_memoBooking, _b) && _memoBooking != _b) {
       _memoBooking = _b;
+      _memoYear = kyivYear;
       _memoL10n = l10n;
       _memoVisual = BookingStatusVisual.of(_b, l10n);
       _memoLabel = l10n.bookingCardSemantics(
         _b.serviceName,
         _b.masterName,
-        formatFullDate(_b.startAt),
+        formatFullDate(_b.startAt, now: now),
         formatSlotTime(_b.startAt),
         _memoVisual!.label,
       );
@@ -532,6 +539,27 @@ class _DateStub extends StatelessWidget {
   /// the library doc's "date column" section.
   static const double _lineGap = 2;
 
+  /// «червня, ср»; in another year «червня» over «2027, ср».
+  Widget _monthCaption(BuildContext context) {
+    final String line = formatStubDayLine(start, now: clockNow(context));
+    final Widget caption = Text(
+      line,
+      key: ValueKey<String>('stub-month-$bookingId'),
+      textAlign: TextAlign.center,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: VelvetText.bookingCardCaption.copyWith(
+        color: dimmed ? BrandColors.faint : BrandColors.muted,
+      ),
+    );
+    // With a year both lines are fixed: a long month at a large text size is
+    // scaled to the stub, or it would break inside the word and push the year
+    // off (778 D1).
+    return line.contains('\n')
+        ? FittedBox(fit: BoxFit.scaleDown, child: caption)
+        : caption;
+  }
+
   @override
   Widget build(BuildContext context) {
     final Color dayColor = dimmed || struck
@@ -563,16 +591,7 @@ class _DateStub extends StatelessWidget {
           // «листопада» wrap to a second centred line rather than scaling. The
           // ellipsis is a defensive floor for extreme accessibility text scales
           // — it never triggers on real labels at normal scale.
-          Text(
-            formatStubDayLine(start),
-            key: ValueKey<String>('stub-month-$bookingId'),
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: VelvetText.bookingCardCaption.copyWith(
-              color: dimmed ? BrandColors.faint : BrandColors.muted,
-            ),
-          ),
+          _monthCaption(context),
           const SizedBox(height: _lineGap),
           // ── WHEN, part two — the slot time, moved down from the body's
           //    old top-right corner so it reads as one unit with the date

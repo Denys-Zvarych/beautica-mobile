@@ -24,8 +24,7 @@ enum GoogleAdapterErrorCode {
 }
 
 /// A failed adapter call. [detail] is the plugin's description / details text:
-/// used ONLY to recognise Credential Manager cancel codes, never shown or
-/// logged.
+/// used ONLY to tell a dismissal from a refusal, never shown or logged.
 final class GoogleAdapterException implements Exception {
   const GoogleAdapterException(this.code, {this.detail = ''});
 

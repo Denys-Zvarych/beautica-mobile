@@ -22,6 +22,7 @@ import 'package:beautica_mobile/core/network/request_id_interceptor.dart'
 import 'package:dio/dio.dart' show DioException;
 import 'package:flutter/material.dart';
 import 'package:beautica_mobile/features/auth/domain/social_provider.dart';
+import 'package:beautica_mobile/shared/time/clock_now.dart';
 
 /// The longest cooldown, in seconds, this app is willing to render as a live
 /// numeric countdown (10 minutes).
@@ -348,6 +349,19 @@ final class ServerFailure extends Failure {
     final Object? code = data['code'];
     return code is String ? code : null;
   }
+
+  @override
+  String userMessage(BuildContext ctx) => AppLocalizations.of(ctx).errServer;
+}
+
+/// Phase 762 (D11) — 503 on a dated discovery search: too many dated searches
+/// are being computed. The results notifier repeats the search once itself, so
+/// it is never retried automatically. Shown as a normal server error.
+final class SearchBusyFailure extends Failure {
+  const SearchBusyFailure({this.retryAfterSeconds, super.cause});
+
+  /// The server's `Retry-After`, `null` when absent or unreadable.
+  final int? retryAfterSeconds;
 
   @override
   String userMessage(BuildContext ctx) => AppLocalizations.of(ctx).errServer;
@@ -1351,7 +1365,11 @@ final class ClientBookingConflictFailure extends Failure {
   @override
   String userMessage(BuildContext ctx) {
     final l10n = AppLocalizations.of(ctx);
-    final String window = formatBookingWindow(startsAt, endsAt);
+    final String window = formatBookingWindow(
+      startsAt,
+      endsAt,
+      now: clockNow(ctx),
+    );
     // PROVIDER copy is window-only BY CONSTRUCTION — it never reads
     // [serviceName]/[masterName], even when a stale backend still sends them.
     if (providerView) return l10n.bookingErrClientConflictProvider(window);
