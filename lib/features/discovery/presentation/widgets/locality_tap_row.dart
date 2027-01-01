@@ -12,8 +12,8 @@ import '../../../../core/widgets/neumorphic.dart';
 /// A single labelled locality tap-row: a recessed [NeumorphicInset] with a
 /// leading icon, the selected value (or a placeholder), and a trailing
 /// affordance — an inline clear («×») when [onClear] is non-null, else a
-/// chevron. When [enabled] is false the row is non-tappable, greyed, drops the
-/// trailing glyph, and shows an optional [helperText] beneath.
+/// chevron. When [enabled] is false the row is non-tappable, greyed and drops the
+/// trailing glyph.
 class LocalityTapRow extends StatelessWidget {
   const LocalityTapRow({
     super.key,
@@ -24,8 +24,10 @@ class LocalityTapRow extends StatelessWidget {
     required this.enabled,
     required this.onTap,
     this.onClear,
-    this.helperText,
     this.pillHeight,
+    this.pillLabel,
+    this.pillEndGap = pillGap,
+    this.pillPadding = _pillPadding,
   }) : assert(
          pillHeight == null || (pillHeight > 0 && pillHeight <= _pillTarget),
        );
@@ -40,16 +42,29 @@ class LocalityTapRow extends StatelessWidget {
   /// and takes no tap.
   final VoidCallback? onTap;
   final VoidCallback? onClear;
-  final String? helperText;
 
   /// ADDITIVE (phase 759): non-null → the same well at this height, rounded
-  /// like the search field, filling the given width; [helperText] is not drawn.
+  /// like the search field, filling the given width.
   /// Both tap targets stay 48 dp high (the clear one 48 dp wide); the widget
-  /// includes [pillGap] of free space after the pill, which the clear target
+  /// includes [pillEndGap] of free space after the pill, which the clear target
   /// uses. `null` (default) → the full-width row.
   final double? pillHeight;
 
+  /// ADDITIVE (phase 785): what the pill is, for screen readers, where no label
+  /// stands above it; the shown text is then its value. `null` (default) → the
+  /// text alone.
+  final String? pillLabel;
+
+  /// ADDITIVE (phase 785): free space after the pill; 0 for the last pill of a
+  /// row, which ends at the page gutter.
+  final double pillEndGap;
+
+  /// ADDITIVE (phase 785): the default is tight on purpose, «28 груд – 30 січ»
+  /// fits in half of 360. A wider pill takes the insets of the search field.
+  final EdgeInsets pillPadding;
+
   static const double pillGap = VelvetSpacing.sm;
+  static const EdgeInsets _pillPadding = EdgeInsets.only(left: 9, right: 7);
   static const double _pillTarget = 48;
 
   static final TextStyle _placeholderStyle = VelvetText.input().copyWith(
@@ -58,7 +73,6 @@ class LocalityTapRow extends StatelessWidget {
   static final TextStyle _disabledStyle = VelvetText.input().copyWith(
     color: BrandColors.faint,
   );
-  static final TextStyle _helperStyle = VelvetText.discCaptionMuted;
 
   @override
   Widget build(BuildContext context) {
@@ -100,7 +114,7 @@ class LocalityTapRow extends StatelessWidget {
       ),
     );
 
-    final Widget field = Semantics(
+    return Semantics(
       button: enabled,
       enabled: enabled,
       label: text,
@@ -110,20 +124,6 @@ class LocalityTapRow extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         child: row,
       ),
-    );
-
-    final String? helper = helperText;
-    if (helper == null) return field;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        field,
-        const SizedBox(height: VelvetSpacing.xs),
-        Padding(
-          padding: const EdgeInsets.only(left: 6),
-          child: Text(helper, style: _helperStyle),
-        ),
-      ],
     );
   }
 
@@ -140,21 +140,25 @@ class LocalityTapRow extends StatelessWidget {
       child: Stack(
         children: <Widget>[
           Semantics(
+            // A named pill is its own node also when disabled (no tap action),
+            // else its name merges into the row around it.
+            container: pillLabel != null,
             button: enabled,
             enabled: enabled && onTap != null,
-            label: text,
+            label: pillLabel ?? text,
+            value: pillLabel == null ? null : text,
             child: GestureDetector(
               onTap: enabled ? onTap : null,
               behavior: HitTestBehavior.opaque,
               child: Padding(
-                padding: const EdgeInsets.only(right: pillGap),
+                padding: EdgeInsets.only(right: pillEndGap),
                 child: Center(
                   child: NeumorphicInset(
+                    animatedRing: false,
                     radius: 28,
                     child: Container(
                       height: height,
-                      // Tight on purpose: «28 груд – 30 січ» fits in half of 360.
-                      padding: const EdgeInsets.only(left: 9, right: 7),
+                      padding: pillPadding,
                       child: Row(
                         children: <Widget>[
                           Icon(icon, color: iconColor, size: 17),

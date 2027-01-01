@@ -1,5 +1,6 @@
 // Phase 761 D8 — the location sheet of the results header.
 
+import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/location_sheet.dart';
 import 'package:beautica_mobile/features/location/domain/city_district.dart';
 import 'package:beautica_mobile/features/location/domain/settlement.dart';
@@ -81,6 +82,26 @@ void main() {
 
     expect(result.single!.cityId, 'kyiv');
     expect(result.single!.districtId, isNull);
+  });
+
+  testWidgets('two taps on apply in one frame close only the sheet', (
+    tester,
+  ) async {
+    final List<LocationChoice?> result = await _open(tester);
+
+    // The callback itself: the navigator swallows a second pointer, but not a
+    // second activation (screen reader, keyboard).
+    final VoidCallback press = tester
+        .widget<NeumorphicButton>(find.byKey(apply))
+        .onPressed!;
+    press();
+    press();
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(result, hasLength(1));
+    expect(find.byType(TextButton), findsOneWidget);
+    expect(find.byKey(apply), findsNothing);
   });
 
   testWidgets('closing the sheet drops the edit', (tester) async {

@@ -16,7 +16,7 @@ import '../../../../l10n/app_localizations.dart';
 import '../../../../shared/widgets/search_query_field.dart';
 import '../../domain/search_filters.dart';
 import 'locality_tap_row.dart';
-import 'service_chip_drawer.dart';
+import 'service_chip.dart';
 import 'sort_options_sheet.dart';
 
 /// An active filter with a chip: [id] names its key, [onRemove] drops it.

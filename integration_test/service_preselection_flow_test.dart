@@ -24,7 +24,7 @@
 //     pre-check salon-svc-shared ONLY.
 //
 // KEY POLICY: navigation/interaction taps are key-based (client-nav-search-center,
-// search_service_type_NAILS, search_service_chip_CLASSIC_MANICURE,
+// search_service_type_NAILS, search_services_value, search_service_chip_CLASSIC_MANICURE,
 // search_show_masters_cta, salon_card_salon-xyz, public-master-book-cta,
 // salon-book-cta, booking_service_tile_*, salon_booking_service_tile_*,
 // salon-booking-category-BROWS). Raw find.text is NOT used for taps.
@@ -71,10 +71,7 @@ void main() {
     );
     await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
     await AppHarness.settle(tester);
-    await tester.tap(
-      find.byKey(const Key('search_service_chip_CLASSIC_MANICURE')),
-    );
-    await AppHarness.settle(tester);
+    await AppHarness.pickSearchServices(tester, <String>['CLASSIC_MANICURE']);
 
     await tester.tap(find.byKey(const Key('search_show_masters_cta')));
     // The shared /search/masters fixture returns totalPages:2, so the trailing

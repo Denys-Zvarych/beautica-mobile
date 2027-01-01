@@ -50,7 +50,7 @@ const Key _queryField = Key('search_query_field');
 const Key _suggestionList = Key('search_suggestion_list');
 const Key _nailServiceRow = Key('search_suggestion_service_nail-extension');
 const Key _settlementField = Key('search_city_value');
-const Key _settlementClear = Key('select-field-clear');
+const Key _settlementClear = Key('search_settlement_clear');
 
 void main() {
   ensureE2eBinding();
@@ -347,14 +347,7 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('search_service_type_BROWS')));
       await AppHarness.settle(tester);
-      await AppHarness.scrollFilterFieldIntoView(
-        tester,
-        const Key('search_service_chip_BROW_CORRECTION'),
-      );
-      await tester.tap(
-        find.byKey(const Key('search_service_chip_BROW_CORRECTION')),
-      );
-      await AppHarness.settle(tester);
+      await AppHarness.pickSearchServices(tester, <String>['BROW_CORRECTION']);
 
       final container = containerOf(tester);
       expect(

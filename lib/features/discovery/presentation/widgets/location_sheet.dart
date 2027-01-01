@@ -6,6 +6,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/navigation/overlay_navigation.dart';
 import '../../../../core/theme/velvet_geometry.dart';
 import '../../../../core/theme/velvet_text.dart';
 import '../../../../core/widgets/neumorphic.dart';
@@ -15,6 +16,7 @@ import '../../../location/domain/city_district.dart';
 import '../../../location/domain/settlement.dart';
 import '../../../location/presentation/saved_settlement_label.dart';
 import '../../../location/presentation/widgets/locality_picker_sheet.dart';
+import '../../../location/presentation/widgets/settlement_locality_field.dart';
 import '../../../location/presentation/widgets/settlement_select_field.dart';
 import '../../../location/state/location_providers.dart';
 import 'locality_tap_row.dart';
@@ -99,12 +101,8 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
   Widget build(BuildContext context) {
     final AppLocalizations l10n = AppLocalizations.of(context);
     final String? cityId = _draft.cityId;
-    final AsyncValue<List<CityDistrict>>? districts = cityId == null
-        ? null
-        : ref.watch(districtListProvider(cityId));
-    final bool hasDistricts = districts?.value?.isNotEmpty ?? false;
-    // A failed lookup keeps the row: the picker shows the error and retries.
-    final bool showDistrict = hasDistricts || (districts?.hasError ?? false);
+    final bool hasDistricts = districtsOf(ref, cityId).isNotEmpty;
+    final bool showDistrict = districtFieldShown(ref, cityId);
 
     return VelvetSheetChrome(
       title: l10n.locationTitle,
@@ -152,7 +150,8 @@ class _LocationSheetState extends ConsumerState<LocationSheet> {
             key: const Key('location_sheet_apply'),
             label: l10n.bookingFilterApply,
             icon: Icons.check_rounded,
-            onPressed: () => ModalRoute.of(context)?.navigator?.pop(
+            onPressed: () => dismissOverlay(
+              context,
               LocationChoice(
                 cityId: _draft.cityId,
                 cityName: _draft.cityName,

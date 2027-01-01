@@ -784,6 +784,28 @@ abstract final class AppHarness {
     await tester.pumpAndSettle();
   }
 
+  /// Chooses services on the Пошук filter page (phase 785): scrolls to the
+  /// services row, opens the sheet, taps each chip of [slugs] and closes it
+  /// with «Готово». A category must be chosen already.
+  static Future<void> pickSearchServices(
+    WidgetTester tester,
+    List<String> slugs,
+  ) async {
+    const Key row = Key('search_services_value');
+    await scrollFilterFieldIntoView(tester, row);
+    await tester.tap(find.byKey(row));
+    await settle(tester);
+    for (final String slug in slugs) {
+      final Finder chip = find.byKey(Key('search_service_chip_$slug'));
+      await tester.ensureVisible(chip);
+      await settle(tester);
+      await tester.tap(chip);
+      await settle(tester);
+    }
+    await tester.tap(find.byKey(const Key('services_sheet_done')));
+    await settle(tester);
+  }
+
   /// Reveals a `salon-manage-staff-card-<userId>` roster card so it is BUILT
   /// and findable, then returns. The single way to locate a roster card.
   ///

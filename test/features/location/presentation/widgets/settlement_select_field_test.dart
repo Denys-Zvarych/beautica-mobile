@@ -300,6 +300,60 @@ String _rowLabel(WidgetTester tester, Settlement s) => tester
     .data!;
 
 void main() {
+  testWidgets('closedBuilder (phase 785) gets the label, open and clear', (
+    WidgetTester tester,
+  ) async {
+    final repo = _FakeLocationRepository();
+    int clears = 0;
+    String? shown;
+    VoidCallback? clear;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [locationRepositoryProvider.overrideWithValue(repo)],
+        child: MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          locale: const Locale('uk'),
+          home: Scaffold(
+            body: SettlementSelectField(
+              onSelected: (String id, String label) {},
+              onCleared: () => clears++,
+              closedBuilder:
+                  (
+                    BuildContext context, {
+                    String? label,
+                    VoidCallback? onOpen,
+                    VoidCallback? onClear,
+                  }) {
+                    shown = label;
+                    clear = onClear;
+                    return TextButton(
+                      key: const Key('own-closed'),
+                      onPressed: onOpen,
+                      child: const SizedBox(),
+                    );
+                  },
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(shown, isNull);
+    expect(clear, isNull);
+
+    await tester.tap(find.byKey(const Key('own-closed')));
+    await tester.pumpAndSettle();
+    await tester.tap(_row(_lviv));
+    await tester.pumpAndSettle();
+    expect(shown, isNotNull);
+    expect(clear, isNotNull);
+
+    clear!();
+    await tester.pumpAndSettle();
+    expect(shown, isNull);
+    expect(clears, 1);
+  });
+
   testWidgets('before any typing the sheet offers the major settlements — '
       'never a blank sheet (D6)', (WidgetTester tester) async {
     final repo = _FakeLocationRepository();

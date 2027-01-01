@@ -3956,14 +3956,6 @@
   "@searchDistrictPlaceholder": {
     "description": "Placeholder shown in the district-select row before a district is chosen; signals the field is optional."
   },
-  "searchDistrictDisabledHint": "Choose a city first",
-  "@searchDistrictDisabledHint": {
-    "description": "Helper line under the disabled district row prompting the user to pick a city first."
-  },
-  "searchDistrictNoneHint": "This city has no districts",
-  "@searchDistrictNoneHint": {
-    "description": "Helper line under the disabled district row when the chosen city has no districts."
-  },
   "searchServiceTypeLabel": "Service type",
   "@searchServiceTypeLabel": {
     "description": "Label above the service-type tile grid on the Пошук screen."
@@ -3989,6 +3981,30 @@
       "count": {
         "type": "int",
         "example": "2"
+      }
+    }
+  },
+  "searchServicesPlaceholder": "Choose services",
+  "@searchServicesPlaceholder": {
+    "description": "Services row of the search filter page with none chosen."
+  },
+  "searchServicesMultiHint": "You can choose several",
+  "@searchServicesMultiHint": {
+    "description": "Subtitle of the services sheet."
+  },
+  "searchServicesDone": "Done",
+  "@searchServicesDone": {
+    "description": "Button that closes the services sheet."
+  },
+  "searchServicesSelectedNames": "{count} selected: {names}",
+  "@searchServicesSelectedNames": {
+    "description": "Services row with two or more services chosen.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
       }
     }
   },
@@ -4031,14 +4047,6 @@
   "searchPriceAny": "any",
   "@searchPriceAny": {
     "description": "Price readout when the slider is at the ceiling — no upper price bound."
-  },
-  "searchPriceMin": "0 ₴",
-  "@searchPriceMin": {
-    "description": "Left end label under the price slider (minimum)."
-  },
-  "searchPriceMax": "20000+ ₴",
-  "@searchPriceMax": {
-    "description": "Right end label under the price slider (ceiling and above)."
   },
   "searchPriceFrom": "from {price} ₴",
   "@searchPriceFrom": {

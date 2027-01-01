@@ -38,6 +38,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
+import '../../../helpers/field_focus.dart';
 import '../../../helpers/overflow_guard.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 
@@ -156,9 +157,78 @@ void main() {
     }
   });
 
+  // Phase 785 D11 — «Від» / «До» and «₴» are inside the well, which takes the
+  // tap as a whole.
+  group('the whole price well takes the tap', () {
+    const Key field = Key('search_price_min_field');
+    const Key well = Key('search_price_min_field_well');
+
+    for (final String where in <String>['«Від»', 'the edge']) {
+      testWidgets('a tap on $where focuses the field; a second one with the '
+          'keyboard hidden asks for it again', (tester) async {
+        await _pumpScreen(tester);
+        await tester.pumpAndSettle();
+        final AppLocalizations l10n = await _uk();
+        final Offset point = where == '«Від»'
+            ? tester.getCenter(find.text(l10n.searchPriceMinFieldLabel))
+            : tester.getTopLeft(find.byKey(well)) + const Offset(3, 20);
+
+        await tester.tapAt(point);
+        await tester.pumpAndSettle();
+        expect(fieldHasFocus(tester, find.byKey(field)), isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+
+        tester.testTextInput.hide();
+        await tester.tapAt(point);
+        await tester.pumpAndSettle();
+
+        expect(fieldHasFocus(tester, find.byKey(field)), isTrue);
+        expect(tester.testTextInput.isVisible, isTrue);
+      });
+    }
+  });
+
+  group('a 5-digit price is fully visible in its field', () {
+    for (final (double width, double scale) in <(double, double)>[
+      (360, 1),
+      (360, 1.3),
+      (320, 1),
+      (320, 1.3),
+    ]) {
+      testWidgets('$width dp, text size $scale', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await _pumpScreen(tester);
+        tester.view.physicalSize = Size(width, 2400);
+        await tester.pumpAndSettle();
+        const Key key = Key('search_price_max_field');
+        await tester.enterText(find.byKey(key), '20000');
+        await tester.pumpAndSettle();
+
+        final EditableText editable = tester.widget<EditableText>(
+          find.descendant(
+            of: find.byKey(key),
+            matching: find.byType(EditableText),
+          ),
+        );
+        final TextPainter painter = TextPainter(
+          text: TextSpan(text: '20000', style: editable.style),
+          textDirection: TextDirection.ltr,
+          textScaler: TextScaler.linear(scale),
+        )..layout();
+        addTearDown(painter.dispose);
+        expect(
+          tester.getSize(find.byKey(key)).width,
+          greaterThanOrEqualTo(painter.width),
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+  });
+
   // Phase 784 — the tightest phone: «Скинути фільтри» is shown as well.
   testWidgets('320 x 568, text size 1.3, keyboard and «Скинути фільтри»: no '
-      'overflow, the typed field stays above the link', (tester) async {
+      'overflow, the link is below the typed field', (tester) async {
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await _pumpScreen(tester);
@@ -182,13 +252,13 @@ void main() {
 
     expect(tester.takeException(), isNull);
     final Rect link = tester.getRect(
-      find.byKey(const Key('search_clear_filters')),
+      find.byKey(const Key('search_clear_filters'), skipOffstage: false),
     );
     final Rect button = tester.getRect(
       find.byKey(const Key('search_show_masters_cta')),
     );
     expect(button.bottom, lessThanOrEqualTo(568 - 220));
-    expect(link.bottom, lessThanOrEqualTo(button.top));
+    expect(link.top, greaterThanOrEqualTo(tester.getRect(field).bottom));
     expect(tester.getRect(field).top, greaterThanOrEqualTo(0));
     expect(tester.getRect(field).bottom, lessThanOrEqualTo(button.top));
   });

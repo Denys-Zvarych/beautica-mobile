@@ -75,6 +75,19 @@ List<CityDistrict> districtsOf(
     _districtLookup(ref, settlementId, listen: listen)?.value ??
     const <CityDistrict>[];
 
+/// Whether a screen shows its «Район» control for [settlementId]: the list has
+/// entries, or it failed to load (the picker then shows the error and retries).
+/// A screen also shows it while a district is already chosen.
+bool districtFieldShown(WidgetRef ref, String? settlementId) {
+  final AsyncValue<List<CityDistrict>>? lookup = _districtLookup(
+    ref,
+    settlementId,
+    listen: true,
+  );
+  if (lookup == null) return false;
+  return (lookup.value?.isNotEmpty ?? false) || lookup.hasError;
+}
+
 /// The in-flight district lookup for [settlementId], or `null` when there is
 /// nothing to wait for (no settlement, or the lookup already resolved or
 /// failed).
