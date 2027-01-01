@@ -145,7 +145,7 @@ Future<void> _toEnd(WidgetTester tester) async {
       .position;
   position.jumpTo(position.maxScrollExtent);
   await tester.pumpAndSettle();
-  expect(find.byKey(const Key('search_rating_note')), findsOneWidget);
+  expect(find.byKey(const Key('search_rating_any')), findsOneWidget);
 }
 
 void main() {

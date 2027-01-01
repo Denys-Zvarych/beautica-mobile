@@ -5,7 +5,7 @@
 import 'package:beautica_mobile/core/widgets/neumorphic.dart';
 import 'package:beautica_mobile/features/discovery/domain/search_filters.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/locality_tap_row.dart';
-import 'package:beautica_mobile/features/discovery/presentation/widgets/service_chip_drawer.dart';
+import 'package:beautica_mobile/features/discovery/presentation/widgets/service_chip.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/sort_options_sheet.dart';
 import 'package:beautica_mobile/core/media/portfolio/portfolio_photo.dart';
 import 'package:beautica_mobile/shared/widgets/portfolio_rail.dart';

@@ -3962,14 +3962,6 @@
   "@searchDistrictPlaceholder": {
     "description": "Placeholder shown in the district-select row before a district is chosen; signals the field is optional."
   },
-  "searchDistrictDisabledHint": "Спочатку оберіть місто",
-  "@searchDistrictDisabledHint": {
-    "description": "Helper line under the disabled district row prompting the user to pick a city first."
-  },
-  "searchDistrictNoneHint": "У цьому місті немає районів",
-  "@searchDistrictNoneHint": {
-    "description": "Helper line under the disabled district row when the chosen city has no districts."
-  },
   "searchServiceTypeLabel": "Вид послуги",
   "@searchServiceTypeLabel": {
     "description": "Label above the service-type tile grid on the Пошук screen."
@@ -3995,6 +3987,30 @@
       "count": {
         "type": "int",
         "example": "2"
+      }
+    }
+  },
+  "searchServicesPlaceholder": "Оберіть послуги",
+  "@searchServicesPlaceholder": {
+    "description": "Services row of the search filter page with none chosen."
+  },
+  "searchServicesMultiHint": "Можна обрати кілька",
+  "@searchServicesMultiHint": {
+    "description": "Subtitle of the services sheet."
+  },
+  "searchServicesDone": "Готово",
+  "@searchServicesDone": {
+    "description": "Button that closes the services sheet."
+  },
+  "searchServicesSelectedNames": "Обрано {count}: {names}",
+  "@searchServicesSelectedNames": {
+    "description": "Services row with two or more services chosen.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "names": {
+        "type": "String"
       }
     }
   },
@@ -4037,14 +4053,6 @@
   "searchPriceAny": "будь-яка",
   "@searchPriceAny": {
     "description": "Price readout when the slider is at the ceiling — no upper price bound."
-  },
-  "searchPriceMin": "0 ₴",
-  "@searchPriceMin": {
-    "description": "Left end label under the price slider (minimum)."
-  },
-  "searchPriceMax": "20000+ ₴",
-  "@searchPriceMax": {
-    "description": "Right end label under the price slider (ceiling and above)."
   },
   "searchPriceFrom": "від {price} ₴",
   "@searchPriceFrom": {
@@ -4200,10 +4208,6 @@
         "type": "String"
       }
     }
-  },
-  "searchRatingNote": "З рейтингом показуємо лише тих, хто вже має відгуки",
-  "@searchRatingNote": {
-    "description": "Line under the rating choices."
   },
   "searchRatingChip": "Рейтинг від {rating}",
   "@searchRatingChip": {

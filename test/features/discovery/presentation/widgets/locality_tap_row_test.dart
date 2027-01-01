@@ -48,7 +48,7 @@ void main() {
     );
   });
 
-  testWidgets('pillHeight null: the shipped layout, chevron and helper', (
+  testWidgets('pillHeight null: the shipped layout and chevron', (
     tester,
   ) async {
     await pump(tester);
@@ -69,28 +69,81 @@ void main() {
     expect(find.byKey(_clear), findsNothing);
   });
 
-  testWidgets('pill without a value: placeholder, chevron, helper not drawn', (
-    tester,
-  ) async {
-    await tester.pumpApp(
-      Scaffold(
-        body: LocalityTapRow(
-          fieldKey: _field,
-          icon: Icons.place_outlined,
-          value: null,
-          placeholder: 'Де?',
-          enabled: true,
-          onTap: () {},
-          helperText: 'helper',
-          pillHeight: 36,
-        ),
-      ),
-    );
+  testWidgets('pill without a value: placeholder and chevron', (tester) async {
+    await pump(tester, pillHeight: 36, value: null);
     // i18n-finder-ok: the test's own `placeholder` argument, not UI copy
     expect(find.text('Де?'), findsOneWidget);
     expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsOneWidget);
-    expect(find.text('helper'), findsNothing);
     expect(find.byKey(_clear), findsNothing);
+  });
+
+  testWidgets('pill defaults: end gap 8, insets 9 / 7, spoken as its text', (
+    tester,
+  ) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    await pump(tester, pillHeight: 36);
+
+    final Rect well = tester.getRect(find.byType(NeumorphicInset));
+    expect(well.width, 164 - LocalityTapRow.pillGap);
+    expect(
+      tester.getRect(find.byIcon(Icons.place_outlined)).left - well.left,
+      9,
+    );
+    expect(
+      well.right -
+          tester.getRect(find.byIcon(Icons.keyboard_arrow_down_rounded)).right,
+      7,
+    );
+    expect(
+      tester.getSemantics(find.bySemanticsLabel('Київ')),
+      isSemantics(label: 'Київ', value: ''),
+    );
+    handle.dispose();
+  });
+
+  testWidgets('pillLabel, pillEndGap, pillPadding: the name before the value, '
+      'no end gap, own insets', (tester) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    await tester.pumpApp(
+      Scaffold(
+        body: Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 300,
+            child: LocalityTapRow(
+              fieldKey: _field,
+              icon: Icons.place_outlined,
+              value: 'Київ',
+              placeholder: 'Де?',
+              enabled: true,
+              onTap: () {},
+              pillHeight: 44,
+              pillLabel: 'Населений пункт',
+              pillEndGap: 0,
+              pillPadding: const EdgeInsets.only(left: 18, right: 16),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    final Rect well = tester.getRect(find.byType(NeumorphicInset));
+    expect(well.width, 300);
+    expect(
+      tester.getRect(find.byIcon(Icons.place_outlined)).left - well.left,
+      18,
+    );
+    expect(
+      well.right -
+          tester.getRect(find.byIcon(Icons.keyboard_arrow_down_rounded)).right,
+      16,
+    );
+    expect(
+      // i18n-finder-ok: the test's own `pillLabel` argument, not UI copy
+      tester.getSemantics(find.bySemanticsLabel('Населений пункт')),
+      isSemantics(label: 'Населений пункт', value: 'Київ', isButton: true),
+    );
+    handle.dispose();
   });
 
   testWidgets('pill: slim well, both tap targets at least 48 dp and separate', (

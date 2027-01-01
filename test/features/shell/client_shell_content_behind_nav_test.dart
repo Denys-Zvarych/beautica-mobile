@@ -14,7 +14,11 @@ import 'package:beautica_mobile/features/auth/domain/auth_session.dart';
 import 'package:beautica_mobile/features/auth/domain/user.dart';
 import 'package:beautica_mobile/features/auth/domain/user_role.dart';
 import 'package:beautica_mobile/features/auth/presentation/auth_notifier.dart';
+import 'package:beautica_mobile/features/discovery/data/category_service_providers.dart';
+import 'package:beautica_mobile/features/discovery/domain/category_service_option.dart';
 import 'package:beautica_mobile/features/discovery/presentation/search_filters_screen.dart';
+import 'package:beautica_mobile/features/discovery/presentation/widgets/services_sheet.dart';
+import 'package:beautica_mobile/features/discovery/presentation/state/search_filters_controller.dart';
 import 'package:beautica_mobile/features/home/application/client_edit_profile_notifier.dart';
 import 'package:beautica_mobile/features/services/data/service_repository.dart';
 import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
@@ -234,6 +238,23 @@ Future<void> _expectPageShowsOnlyAt(
   }
 }
 
+List<Object> _searchOverrides({bool withServices = false}) => <Object>[
+  authProvider.overrideWith(_ClientAuth.new),
+  clientEditProfileProvider.overrideWith(_ClientProfile.new),
+  approvedCategoriesProvider.overrideWith(
+    (ref) async => <ServiceCategoryOption>[
+      if (withServices)
+        const ServiceCategoryOption(name: 'NAILS', displayName: 'Манікюр'),
+    ],
+  ),
+  if (withServices)
+    categoryServiceOptionsProvider('NAILS').overrideWith(
+      (ref) async => const <CategoryServiceOption>[
+        CategoryServiceOption(key: 'a', displayName: 'Манікюр'),
+      ],
+    ),
+];
+
 void main() {
   testWidgets('page content is hit-testable beside the centre button', (
     tester,
@@ -377,6 +398,125 @@ void main() {
 
     expect(router.state.uri.path, RouteNames.clientHome);
     expect(taps, isEmpty);
+  });
+
+  testWidgets('the real search page runs behind its button and the pill, takes '
+      'a tap between them and scrolls clear of both', (tester) async {
+    await _pumpShell(
+      tester,
+      initialLocation: RouteNames.clientSearch,
+      searchPage: const ClientSearchScreen(),
+      extraOverrides: <Object>[
+        authProvider.overrideWith(_ClientAuth.new),
+        clientEditProfileProvider.overrideWith(_ClientProfile.new),
+        approvedCategoriesProvider.overrideWith(
+          (ref) async => const <ServiceCategoryOption>[],
+        ),
+      ],
+    );
+    // Low enough that the shorter page (phase 785) still scrolls.
+    tester.view.physicalSize = const Size(400, 480);
+    await tester.pumpAndSettle();
+
+    final Finder list = find.byType(ListView).first;
+    expect(tester.getRect(list).bottom, 480);
+
+    final ScrollPosition page = tester
+        .widget<ListView>(list)
+        .controller!
+        .position;
+    final Finder button = find.byKey(const Key('search_show_masters_cta'));
+    final Finder choice = find.byKey(const Key('search_rating_4.5'));
+    // The rating choice under the gap between the button and the pill.
+    final Offset gap = Offset(
+      tester.getCenter(choice).dx,
+      tester.getRect(button).bottom + 8,
+    );
+    page.jumpTo(page.pixels + tester.getCenter(choice).dy - gap.dy);
+    await tester.pumpAndSettle();
+    expect(tester.getRect(choice).contains(gap), isTrue);
+
+    await tester.tapAt(gap);
+    await tester.pumpAndSettle();
+    final ProviderContainer container = ProviderScope.containerOf(
+      tester.element(find.byType(ClientSearchScreen)),
+    );
+    expect(container.read(searchFiltersControllerProvider).minRating, 4.5);
+
+    for (int i = 0; i < 2; i++) {
+      page.jumpTo(page.maxScrollExtent);
+      await tester.pumpAndSettle();
+    }
+    // The last row ends above «Скинути фільтри», which ends above the button.
+    expect(
+      tester.getRect(choice).bottom,
+      lessThanOrEqualTo(
+        tester.getRect(find.byKey(const Key('search_clear_filters'))).top,
+      ),
+    );
+    expect(
+      tester.getRect(button).bottom,
+      lessThanOrEqualTo(tester.getRect(_disc).top),
+    );
+  });
+
+  // Phase 785 — on a 360 x 800 phone with a 28 dp status bar and three system
+  // buttons every filter choice is above the button without scrolling, also
+  // with a category chosen. Only the reset link then needs a scroll (D12).
+  for (final bool category in <bool>[false, true]) {
+    testWidgets('the search filters fit 360 x 800 above the button '
+        '${category ? 'with' : 'without'} a category', (tester) async {
+      await _pumpShell(
+        tester,
+        initialLocation: RouteNames.clientSearch,
+        searchPage: const ClientSearchScreen(),
+        inset: 48,
+        extraOverrides: _searchOverrides(withServices: category),
+      );
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.padding = const FakeViewPadding(top: 28, bottom: 48);
+      tester.view.viewPadding = const FakeViewPadding(top: 28, bottom: 48);
+      await tester.pumpAndSettle();
+      if (category) {
+        await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
+        await tester.pumpAndSettle();
+      }
+
+      final ScrollPosition page = tester
+          .widget<ListView>(find.byType(ListView).first)
+          .controller!
+          .position;
+      expect(
+        tester.getRect(find.byKey(const Key('search_rating_4.5'))).bottom,
+        lessThanOrEqualTo(
+          tester.getRect(find.byKey(const Key('search_show_masters_cta'))).top,
+        ),
+      );
+      // The status bar is really there.
+      expect(tester.getRect(find.byType(ListView).first).top, 56 + 28);
+      expect(page.maxScrollExtent, category ? closeTo(50, 1) : 0);
+    });
+  }
+
+  testWidgets('the services sheet covers the nav bar', (tester) async {
+    await _pumpShell(
+      tester,
+      initialLocation: RouteNames.clientSearch,
+      searchPage: const ClientSearchScreen(),
+      extraOverrides: _searchOverrides(withServices: true),
+    );
+    await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('search_services_value')));
+    await tester.pumpAndSettle();
+
+    final Offset disc = tester.getCenter(_disc);
+    expect(find.byKey(const Key('services_sheet_done')), findsOneWidget);
+    expect(_disc.hitTestable(), findsNothing);
+    expect(
+      tester.getRect(find.byType(ServicesSheet)).bottom,
+      greaterThan(disc.dy),
+    );
   });
 
   testWidgets('«show masters» on search stays above the centre button', (

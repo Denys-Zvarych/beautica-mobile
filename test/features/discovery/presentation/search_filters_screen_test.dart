@@ -14,14 +14,12 @@
 //
 // States / interactions covered (Phase 346 «Область»→«Місто»→«Район» cascade
 // replaced by ONE settlement autocomplete):
-//   • the sections render (search field, the settlement autocomplete, the
-//     District row, category RAIL, price slider + readout, sticky CTA) — all
-//     by Key;
+//   • the sections render (search field, the place pill, category RAIL, price
+//     slider + readout, sticky CTA) — all by Key;
 //   • the settlement field shows its placeholder until something is picked;
-//   • District gating — DISABLED until a settlement is picked (helper
-//     «Спочатку оберіть місто»), stays DISABLED (helper «У цьому місті немає
-//     районів») for a settlement with no districts, and ENABLES for one that
-//     subdivides;
+//   • the place row (phase 785) — «Район» is there only for a settlement with
+//     districts, a chosen district or a failed district list; beside it the
+//     place name is short;
 //   • cascade clears — re-picking the settlement clears a previously-chosen
 //     District label, the settlement's inline clear («×») tears down the
 //     District too, and the District's own clear («×») leaves the settlement
@@ -46,9 +44,12 @@
 //     disabled gate cannot be reached any more — there is no half-chosen
 //     locality state left to be in).
 
+import 'package:beautica_mobile/core/theme/brand_colors.dart';
+import 'package:beautica_mobile/core/theme/velvet_geometry.dart';
 import 'dart:async';
 
 import 'package:beautica_mobile/shared/formatters/rating_text.dart';
+import 'package:beautica_mobile/shared/widgets/bottom_inset_spacer.dart';
 import 'package:beautica_mobile/shared/widgets/edge_fade.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 import 'package:beautica_mobile/core/storage/secure_storage_provider.dart';
@@ -68,7 +69,7 @@ import 'package:beautica_mobile/features/discovery/presentation/search_filters_s
 import 'package:beautica_mobile/features/discovery/presentation/search_suggestions_provider.dart';
 import 'package:beautica_mobile/features/discovery/presentation/state/search_filters_controller.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/category_rail.dart';
-import 'package:beautica_mobile/features/discovery/presentation/widgets/service_chip_drawer.dart';
+import 'package:beautica_mobile/features/discovery/presentation/widgets/locality_tap_row.dart';
 import 'package:beautica_mobile/features/home/application/client_edit_profile_notifier.dart';
 import 'package:beautica_mobile/features/location/data/location_repository.dart';
 import 'package:beautica_mobile/features/location/domain/city.dart';
@@ -187,6 +188,11 @@ const _kDistrict = CityDistrict(
 /// (`oblastListProvider` / `cityListProvider` / `districtListProvider`) the
 /// pre-346 version of this file used.
 class _FakeLocationRepository implements LocationRepository {
+  _FakeLocationRepository({this.districts});
+
+  /// Overrides the district read (loading and failure cases).
+  Future<List<CityDistrict>> Function(String cityId)? districts;
+
   @override
   Future<List<Oblast>> fetchOblasts() async => const <Oblast>[];
 
@@ -197,10 +203,13 @@ class _FakeLocationRepository implements LocationRepository {
   /// enable for «Київ» and stay disabled (with the «no districts» hint) for
   /// «Львів».
   @override
-  Future<List<CityDistrict>> fetchDistricts(String cityId) async =>
-      cityId == _kCityWithDistrictsId
-      ? const <CityDistrict>[_kDistrict]
-      : const <CityDistrict>[];
+  Future<List<CityDistrict>> fetchDistricts(String cityId) async {
+    final Future<List<CityDistrict>> Function(String)? custom = districts;
+    if (custom != null) return custom(cityId);
+    return cityId == _kCityWithDistrictsId
+        ? const <CityDistrict>[_kDistrict]
+        : const <CityDistrict>[];
+  }
 
   /// Both settlement fixtures on every query (blank query included — the
   /// pre-typing major-settlement list), so a test can pick either one without
@@ -354,6 +363,8 @@ Future<_CategoriesController> _pumpScreen(
   // reaches the real Dio. A suggestion-specific test passes its OWN instance
   // and keeps a reference to it for assertions.
   SearchSuggestionRepository? suggestionRepository,
+  // Phase 785 — additive, for the district loading / failed cases.
+  LocationRepository? location,
 }) async {
   installOverflowGuard();
   _pushedFilters = null;
@@ -435,7 +446,9 @@ Future<_CategoriesController> _pumpScreen(
         // Settlement autocomplete (Phase 346) — the ONE locality data source,
         // driving both the settlement sheet and the District row's
         // `districtsOf` gate through the same fake.
-        locationRepositoryProvider.overrideWithValue(_FakeLocationRepository()),
+        locationRepositoryProvider.overrideWithValue(
+          location ?? _FakeLocationRepository(),
+        ),
         // Phase 352 — every test that types into `search_query_field` now
         // also drives `searchSuggestionsProvider`; see the fake's doc.
         searchSuggestionRepositoryProvider.overrideWithValue(suggestions),
@@ -478,27 +491,15 @@ SearchFilters _filters(WidgetTester tester) => ProviderScope.containerOf(
   tester.element(find.byType(ClientSearchScreen)),
 ).read(searchFiltersControllerProvider);
 
-/// The key of the District row's inline clear («×») affordance. The source
-/// derives it from the field key's underlying string value as
-/// `Key('<value>_clear')` (e.g. `search_district_value_clear`). Mirror that
-/// construction exactly so the finder tracks whatever the widget emits.
-///
-/// The settlement field's own clear button is NOT keyed this way any more —
-/// `SettlementSelectField` delegates to the shared `SearchableSelectField`,
-/// whose clear affordance carries the fixed key `select-field-clear`
-/// (`searchable_select_field.dart`), not one derived from its `fieldKey`.
+/// The key of a pill's inline clear («×»): `Key('<fieldKey>_clear')`.
 Key _clearKey(ValueKey<String> fieldKey) => Key('${fieldKey.value}_clear');
 
-/// The settlement field's CLOSED display text (its current selection, or the
-/// placeholder).
-///
-/// `search_city_value` (`SettlementSelectField.fieldKey`) is NOT a [Text] key
-/// any more — `SearchableSelectField` puts it on the whole tappable
-/// [GestureDetector] (`searchable_select_field.dart:343`), unlike the District
-/// row's `LocalityTapRow`, which still keys its inner `Text` directly. The
-/// display `Text` inside the settlement field carries no key of its own, so it
-/// is read by walking down from the keyed `GestureDetector` instead of up from
-/// a keyed `Text`.
+/// The place pill and the district pill.
+const Key _placePill = Key('search_settlement');
+const Key _districtText = Key('search_district_value');
+
+/// The place pill's shown text. `search_city_value` stays on the whole control
+/// (phase 785 D2), so the text is read from inside it.
 String? _cityValueText(WidgetTester tester) => tester
     .widget<Text>(
       find.descendant(
@@ -523,11 +524,13 @@ void main() {
 
       // 1. pill search field.
       expect(find.byKey(const Key('search_query_field')), findsOneWidget);
-      // 2. the settlement autocomplete (Phase 346 — ONE field, no cascade) +
-      //    the (optional) District row.
+      // 2. the place pill: no caption above it, no district without a place.
       expect(find.byKey(const Key('search_settlement_field')), findsOneWidget);
       expect(find.byKey(const Key('search_city_value')), findsOneWidget);
-      expect(find.byKey(const Key('search_district_value')), findsOneWidget);
+      expect(find.byKey(_districtText), findsNothing);
+      final AppLocalizations l10n = await _uk();
+      expect(find.text(l10n.settlementLabel.toUpperCase()), findsNothing);
+      expect(find.text(l10n.searchDistrictLabel), findsNothing);
       // 3. category rail (Variant A).
       expect(find.byKey(const Key('search_category_rail')), findsOneWidget);
       // 4. price slider + readout.
@@ -547,81 +550,214 @@ void main() {
     });
   });
 
-  // ── District gating — the ONE remaining dependent field ───────────────────
-  //
-  // Phase 346 retired the Region→City cascade; District is now the only field
-  // that depends on another. It is inert until a settlement is picked, and a
-  // quiet helper line explains WHY. These tests pin the gating invariant: a
-  // disabled field's tap does nothing AND a Semantics(enabled:false) node is
-  // exposed.
+  // ── The place row (phase 785 D8) ──────────────────────────────────────────
   group('ClientSearchScreen — District gating', () {
-    /// Reads the [Semantics] data the field exposes (button/enabled), via the
-    /// SemanticsNode for the row's value Text key.
-    bool fieldEnabled(WidgetTester tester, Key fieldKey) {
-      // The Semantics wrapper sits ABOVE the value Text; walk up from the keyed
-      // Text to the nearest Semantics and read its enabled flag.
-      final Finder semantics = find.ancestor(
-        of: find.byKey(fieldKey),
-        matching: find.byType(Semantics),
-      );
-      final Semantics widget = tester.widgetList<Semantics>(semantics).first;
-      return widget.properties.enabled ?? false;
-    }
+    final Finder district = find.byKey(_districtText);
+    double width(WidgetTester tester, Key key) => tester
+        .getSize(
+          find.ancestor(
+            of: find.byKey(key),
+            matching: find.byType(LocalityTapRow),
+          ),
+        )
+        .width;
 
-    testWidgets('District is DISABLED until a settlement is picked — helper '
-        '«Спочатку оберіть місто» shown, tap is inert', (tester) async {
+    testWidgets('no place: one pill over the whole width, no district', (
+      tester,
+    ) async {
       await _pumpScreen(tester, withRouter: true);
       await tester.pumpAndSettle();
 
-      final AppLocalizations l10n = await _uk();
-
-      expect(
-        fieldEnabled(tester, const Key('search_district_value')),
-        isFalse,
-        reason: 'District must be disabled while no settlement is selected',
-      );
-      expect(find.text(l10n.searchDistrictDisabledHint), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('search_district_value')));
-      await tester.pumpAndSettle();
-      // A disabled field swallows the tap: no district picker sheet opens.
-      expect(find.byKey(const Key('locality_picker_search')), findsNothing);
-      expect(_filters(tester).districtId, isNull);
+      expect(district, findsNothing);
+      expect(width(tester, _placePill), 900 - 2 * VelvetSpacing.lg);
     });
 
-    testWidgets('District stays DISABLED for a settlement with no districts '
-        '— helper «У цьому місті немає районів»', (tester) async {
+    testWidgets('a settlement with districts: short name beside «Район»', (
+      tester,
+    ) async {
       await _pumpScreen(tester, withRouter: true);
       await tester.pumpAndSettle();
       final AppLocalizations l10n = await _uk();
 
-      await _pickSettlement(tester, _kCityNoDistrictsId); // Львів
+      await _pickSettlement(tester, _kCityWithDistrictsId);
 
-      expect(_labels(tester).cityName, _kLvivLabel);
+      expect(_cityValueText(tester), 'м. Київ');
+      expect(tester.widget<Text>(district).data, l10n.searchDistrictLabel);
       expect(
-        fieldEnabled(tester, const Key('search_district_value')),
-        isFalse,
-        reason: 'a settlement with no districts must keep District disabled',
+        width(tester, _placePill) + width(tester, _districtText),
+        900 - 2 * VelvetSpacing.lg,
       );
-      expect(find.text(l10n.searchDistrictNoneHint), findsOneWidget);
     });
 
-    testWidgets('District ENABLES for a settlement that subdivides — no '
-        'helper', (tester) async {
+    testWidgets('an empty district list: one pill with the full name', (
+      tester,
+    ) async {
+      await _pumpScreen(tester, withRouter: true);
+      await tester.pumpAndSettle();
+
+      await _pickSettlement(tester, _kCityNoDistrictsId);
+
+      expect(_cityValueText(tester), _kLvivLabel);
+      expect(district, findsNothing);
+      expect(width(tester, _placePill), 900 - 2 * VelvetSpacing.lg);
+    });
+
+    testWidgets('while the list loads: the place alone, then the pair; the '
+        'height does not change', (tester) async {
+      final Completer<List<CityDistrict>> list =
+          Completer<List<CityDistrict>>();
+      await _pumpScreen(
+        tester,
+        withRouter: true,
+        location: _FakeLocationRepository(districts: (_) => list.future),
+      );
+      await tester.pumpAndSettle();
+
+      await _pickSettlement(tester, _kCityWithDistrictsId);
+      expect(district, findsNothing);
+      expect(_cityValueText(tester), _kKyivPickedLabel);
+      final double railTop = tester
+          .getTopLeft(find.byKey(const Key('search_category_rail')))
+          .dy;
+
+      list.complete(const <CityDistrict>[_kDistrict]);
+      await tester.pumpAndSettle();
+
+      expect(district, findsOneWidget);
+      expect(
+        tester.getTopLeft(find.byKey(const Key('search_category_rail'))).dy,
+        railTop,
+      );
+    });
+
+    testWidgets('a failed list shows «Район»; its picker retries', (
+      tester,
+    ) async {
+      bool fail = true;
+      await _pumpScreen(
+        tester,
+        withRouter: true,
+        location: _FakeLocationRepository(
+          districts: (_) async => fail
+              ? throw StateError('districts')
+              : const <CityDistrict>[_kDistrict],
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await _pickSettlement(tester, _kCityWithDistrictsId);
+      expect(district, findsOneWidget);
+
+      await tester.tap(district);
+      await tester.pumpAndSettle();
+      fail = false;
+      await tester.tap(find.byKey(const Key('locality_picker_retry')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(
+          const ValueKey<String>('locality_picker_tile_$_kDistrictId'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(_filters(tester).districtId, _kDistrictId);
+    });
+
+    testWidgets('a district already chosen while the list loads: the pair at '
+        'once', (tester) async {
+      await _pumpScreen(
+        tester,
+        withRouter: true,
+        location: _FakeLocationRepository(
+          districts: (_) => Completer<List<CityDistrict>>().future,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _pickSettlement(tester, _kCityWithDistrictsId);
+      final ProviderContainer c = ProviderScope.containerOf(
+        tester.element(find.byType(ClientSearchScreen)),
+      );
+      c
+          .read(searchFiltersControllerProvider.notifier)
+          .selectDistrict(districtId: _kDistrictId);
+      c
+          .read(searchFilterLabelsControllerProvider.notifier)
+          .setDistrictName(_kDistrict.name);
+      await tester.pumpAndSettle();
+
+      expect(tester.widget<Text>(district).data, _kDistrict.name);
+      expect(_cityValueText(tester), 'м. Київ');
+    });
+
+    testWidgets('«Район» drops the focus: the keyboard does not come back', (
+      tester,
+    ) async {
+      await _pumpScreen(tester, withRouter: true);
+      await tester.pumpAndSettle();
+      await _pickSettlement(tester, _kCityWithDistrictsId);
+      await tester.tap(find.byKey(const Key('search_query_field')));
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+
+      await tester.tap(find.byKey(_districtText));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('locality_picker_close')));
+      await tester.pumpAndSettle();
+
+      expect(
+        fieldHasFocus(tester, find.byKey(const Key('search_query_field'))),
+        isFalse,
+      );
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+
+    testWidgets('spoken names of place, district and the price fields; '
+        'targets at least 48 dp', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
       await _pumpScreen(tester, withRouter: true);
       await tester.pumpAndSettle();
       final AppLocalizations l10n = await _uk();
-
-      await _pickSettlement(tester, _kCityWithDistrictsId); // Київ
+      await _pickSettlement(tester, _kCityWithDistrictsId);
+      await _pickDistrict(tester);
 
       expect(
-        fieldEnabled(tester, const Key('search_district_value')),
-        isTrue,
-        reason: 'a subdividing settlement must enable the District field',
+        tester.getSemantics(find.bySemanticsLabel(l10n.settlementLabel)),
+        isSemantics(value: 'м. Київ', isButton: true, hasTapAction: true),
       );
-      // Neither gating helper is shown once District is live.
-      expect(find.text(l10n.searchDistrictDisabledHint), findsNothing);
-      expect(find.text(l10n.searchDistrictNoneHint), findsNothing);
+      expect(
+        tester.getSemantics(find.bySemanticsLabel(l10n.searchDistrictLabel)),
+        isSemantics(value: _kDistrict.name, isButton: true),
+      );
+      for (final (Key key, String name) in <(Key, String)>[
+        (const Key('search_price_min_field'), l10n.searchPriceMinFieldLabel),
+        (const Key('search_price_max_field'), l10n.searchPriceMaxFieldLabel),
+      ]) {
+        expect(
+          tester.getSemantics(find.byKey(key)).label,
+          startsWith(name),
+          reason: 'one node that names the field',
+        );
+        expect(
+          find.bySemanticsLabel(RegExp(name)),
+          findsOneWidget,
+          reason: 'the visible word is not spoken a second time',
+        );
+        expect(
+          tester
+              .getSize(
+                find.byKey(Key('${(key as ValueKey<String>).value}_well')),
+              )
+              .height,
+          greaterThanOrEqualTo(48),
+        );
+      }
+      for (final Key key in <Key>[
+        const Key('search_settlement_clear'),
+        const Key('search_district_value_clear'),
+      ]) {
+        expect(tester.getSize(find.byKey(key)), const Size(48, 48));
+      }
+      handle.dispose();
     });
   });
 
@@ -654,10 +790,8 @@ void main() {
         reason: 'a settlement re-pick must drop the prior district label',
       );
       final AppLocalizations l10n = await _uk();
-      final Text districtText = tester.widget<Text>(
-        find.byKey(const Key('search_district_value')),
-      );
-      expect(districtText.data, l10n.searchDistrictPlaceholder);
+      final Text districtText = tester.widget<Text>(find.byKey(_districtText));
+      expect(districtText.data, l10n.searchDistrictLabel);
     });
 
     testWidgets('the settlement clear («×») tears down the District too', (
@@ -669,16 +803,14 @@ void main() {
       await _pickSettlement(tester, _kCityWithDistrictsId);
       await _pickDistrict(tester);
 
-      // The settlement field's clear affordance carries the fixed key
-      // `select-field-clear` (SearchableSelectField), not one derived from
-      // `search_city_value` — there is only one such field on this screen.
-      await tester.tap(find.byKey(const Key('select-field-clear')));
+      await tester.tap(find.byKey(const Key('search_settlement_clear')));
       await tester.pumpAndSettle();
 
       expect(_filters(tester).cityId, isNull);
       expect(_filters(tester).districtId, isNull);
       expect(_labels(tester).cityName, isNull);
       expect(_labels(tester).districtName, isNull);
+      expect(find.byKey(_districtText), findsNothing);
     });
 
     testWidgets('the District clear («×») clears only the district — the '
@@ -860,8 +992,8 @@ void main() {
         isNull,
       );
 
-      // Before selection the second-level service drawer is collapsed.
-      expect(find.byType(ServiceChipDrawer), findsNothing);
+      // Before selection there is no services row.
+      expect(find.byKey(const Key('search_services_value')), findsNothing);
 
       await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
       await tester.pumpAndSettle();
@@ -884,10 +1016,8 @@ void main() {
         container().read(searchFilterLabelsControllerProvider).categoryName,
         'Манікюр',
       );
-      // Variant A second level: selecting a category reveals its service-chip
-      // drawer (NAILS resolves via the overridden async categoryServiceOptions
-      // Provider to a one-item fake family).
-      expect(find.byType(ServiceChipDrawer), findsOneWidget);
+      // Second level: selecting a category reveals the services row.
+      expect(find.byKey(const Key('search_services_value')), findsOneWidget);
     });
 
     // Variant A layout guard. The OLD grid put `crossAxisCount: 3` tiles in a
@@ -1533,73 +1663,74 @@ void main() {
     });
   });
 
-  group('ClientSearchScreen — soft edges (phase 778 D5)', () {
-    bool edge(WidgetTester tester, Alignment alignment) => tester
-        .widgetList<EdgeFade>(find.byType(EdgeFade))
-        .firstWhere((EdgeFade f) => f.alignment == alignment)
-        .visible;
+  group('ClientSearchScreen — soft top edge (phases 778, 784)', () {
+    // One fade only, on the top: the bottom one went with phase 784.
+    bool edge(WidgetTester tester) {
+      final EdgeFade fade = tester.widget<EdgeFade>(find.byType(EdgeFade));
+      expect(fade.alignment, Alignment.topCenter);
+      return fade.visible;
+    }
 
     ScrollPosition page(WidgetTester tester) => tester
         .widget<ListView>(find.byType(ListView).first)
         .controller!
         .position;
 
-    testWidgets('each edge only while there is more; on when the keyboard '
-        'opens; a sideways row changes nothing', (tester) async {
+    testWidgets('on only after scrolling, off again at the top; the keyboard '
+        'alone does not turn it on', (tester) async {
       await _pumpScreen(tester);
       await tester.pumpAndSettle();
       // Tall surface: nothing to scroll.
-      expect(edge(tester, Alignment.topCenter), isFalse);
-      expect(edge(tester, Alignment.bottomCenter), isFalse);
+      expect(edge(tester), isFalse);
 
-      tester.view.viewInsets = const FakeViewPadding(bottom: 1800);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 2000);
       addTearDown(tester.view.resetViewInsets);
       await tester.pumpAndSettle();
-      expect(edge(tester, Alignment.topCenter), isFalse);
-      expect(edge(tester, Alignment.bottomCenter), isTrue);
+      expect(edge(tester), isFalse);
 
       page(tester).jumpTo(page(tester).maxScrollExtent);
       await tester.pumpAndSettle();
-      expect(edge(tester, Alignment.topCenter), isTrue);
-      expect(edge(tester, Alignment.bottomCenter), isFalse);
+      expect(edge(tester), isTrue);
+
+      page(tester).jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(edge(tester), isFalse);
     });
 
-    testWidgets('the category row does not switch the edges', (tester) async {
+    testWidgets('the category row does not switch the edge', (tester) async {
       await _pumpScreen(tester, categories: const AsyncData(_eightCategories));
       await tester.pumpAndSettle();
       tester.view.physicalSize = const Size(360, 2400);
       await tester.pumpAndSettle();
-      expect(edge(tester, Alignment.bottomCenter), isFalse);
 
       final Finder rail = find.byType(CategoryRailTile).first;
       await tester.drag(rail, const Offset(-200, 0));
       await tester.pumpAndSettle();
 
-      expect(edge(tester, Alignment.topCenter), isFalse);
-      expect(edge(tester, Alignment.bottomCenter), isFalse);
+      expect(edge(tester), isFalse);
     });
 
-    testWidgets('a tap goes through a soft edge', (tester) async {
+    testWidgets('a tap goes through the top edge', (tester) async {
       await _pumpScreen(tester);
       await tester.pumpAndSettle();
       final Finder field = find.byKey(const Key('search_city_value'));
       final Finder list = find.byType(ListView).first;
-      final double cta = 2400 - tester.getRect(list).bottom;
-      // The settlement field ends 4 dp above the end of the list: under the
-      // bottom fade.
-      tester.view.physicalSize = Size(
-        900,
-        tester.getRect(field).bottom + 4 + cta,
-      );
+      tester.view.physicalSize = const Size(900, 400);
       await tester.pumpAndSettle();
-      expect(edge(tester, Alignment.bottomCenter), isTrue);
+      // The settlement field starts 4 dp below the top of the list: under the
+      // fade.
+      page(
+        tester,
+      ).jumpTo(tester.getRect(field).top - tester.getRect(list).top - 4);
+      await tester.pumpAndSettle();
+      expect(edge(tester), isTrue);
       expect(
-        tester.getRect(field).bottom,
-        greaterThan(tester.getRect(list).bottom - 28),
+        tester.getRect(field).top,
+        lessThan(tester.getRect(list).top + 28),
       );
 
       await tester.tapAt(
-        Offset(tester.getCenter(field).dx, tester.getRect(field).bottom - 6),
+        Offset(tester.getCenter(field).dx, tester.getRect(field).top + 6),
       );
       await tester.pumpAndSettle();
 
@@ -2007,13 +2138,60 @@ void main() {
 
       expect(find.byKey(const Key('search_suggestion_list')), findsNothing);
     });
+
+    testWidgets(
+      'a picked service suggestion names that service in the services '
+      'row (phase 785 D10)',
+      (tester) async {
+        await _pumpScreen(
+          tester,
+          withRouter: true,
+          categories: const AsyncData(narCategories),
+          suggestionRepository: _FakeSearchSuggestionRepository(
+            resolve: (String term, String? cityId, String? districtId) async =>
+                const <SearchSuggestion>[
+                  SearchSuggestion(
+                    type: SearchSuggestionType.service,
+                    label: 'Манікюр',
+                    categoryKey: 'NAILS',
+                    serviceTypeSlug: 'manicure',
+                  ),
+                ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('search_query_field')),
+          'нар',
+        );
+        await tester.pump(kSearchSuggestionDebounce);
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const Key('search_suggestion_service_manicure')),
+        );
+        await tester.pumpAndSettle();
+        // The pick opens the results; the row is read on the way back.
+        expect(_pushedFilters?.categoryKey, 'NAILS');
+        GoRouter.of(
+          tester.element(find.byKey(const Key('test-results-sink'))),
+        ).pop();
+        await tester.pumpAndSettle();
+
+        expect(
+          tester
+              .widget<Text>(find.byKey(const Key('search_services_value')))
+              .data,
+          'Манікюр',
+        );
+      },
+    );
   });
 
   group('ClientSearchScreen — rating (phase 767)', () {
     const Key any = Key('search_rating_any');
     const Key four = Key('search_rating_4.0');
     const Key fourHalf = Key('search_rating_4.5');
-    const Key note = Key('search_rating_note');
     const Key clear = Key('search_clear_filters');
 
     bool chosen(Key key) => find
@@ -2029,34 +2207,44 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('default «Будь-який», with the note and no reset link', (
-      tester,
-    ) async {
-      await _pumpScreen(tester);
-      await tester.pumpAndSettle();
-      final AppLocalizations l10n = await _uk();
+    testWidgets(
+      'default «Будь-який», nothing under the choices, no reset link',
+      (tester) async {
+        await _pumpScreen(tester);
+        await tester.pumpAndSettle();
+        final AppLocalizations l10n = await _uk();
 
-      expect(find.text(l10n.searchRatingLabel), findsOneWidget);
-      expect(find.text(l10n.searchRatingAny), findsOneWidget);
-      for (final double floor in kSearchRatingFloors) {
-        expect(
-          find.text(l10n.searchRatingFrom(ratingText(floor, l10n.localeName))),
-          findsOneWidget,
+        expect(find.text(l10n.searchRatingLabel), findsOneWidget);
+        expect(find.text(l10n.searchRatingAny), findsOneWidget);
+        for (final double floor in kSearchRatingFloors) {
+          expect(
+            find.text(
+              l10n.searchRatingFrom(ratingText(floor, l10n.localeName)),
+            ),
+            findsOneWidget,
+          );
+        }
+        expect(chosen(any), isTrue);
+        expect(chosen(four), isFalse);
+        expect(chosen(fourHalf), isFalse);
+        expect(find.byKey(const Key('search_rating_note')), findsNothing);
+        // The choices are the last thing on the page before the end spacer.
+        final Column section = tester.widget<Column>(
+          find
+              .ancestor(of: find.byKey(any), matching: find.byType(Column))
+              .first,
         );
-      }
-      expect(chosen(any), isTrue);
-      expect(chosen(four), isFalse);
-      expect(chosen(fourHalf), isFalse);
-      expect(tester.widget<Text>(find.byKey(note)).data, l10n.searchRatingNote);
-      expect(find.byKey(clear), findsNothing);
-    });
+        expect(section.children.last, isA<Wrap>());
+        expect(find.byKey(clear), findsNothing);
+      },
+    );
 
     testWidgets('choose, change, tap again, «Будь-який»; nothing moves', (
       tester,
     ) async {
       await _pumpScreen(tester);
       await tester.pumpAndSettle();
-      final double noteTop = tester.getTopLeft(find.byKey(note)).dy;
+      final double choiceTop = tester.getTopLeft(find.byKey(any)).dy;
 
       await tap(tester, four);
       expect(_filters(tester).minRating, 4);
@@ -2071,7 +2259,7 @@ void main() {
       await tap(tester, fourHalf);
       expect(_filters(tester).minRating, 4.5);
 
-      expect(tester.getTopLeft(find.byKey(note)).dy, noteTop);
+      expect(tester.getTopLeft(find.byKey(any)).dy, choiceTop);
 
       await tap(tester, any);
       expect(_filters(tester).minRating, isNull);
@@ -2133,6 +2321,121 @@ void main() {
       handle.dispose();
     });
 
+    Future<void> toEnd(WidgetTester tester) async {
+      final ScrollPosition page = tester
+          .widget<ListView>(find.byType(ListView).first)
+          .controller!
+          .position;
+      // Twice: the extent of a lazy list is an estimate until its end is built.
+      for (int i = 0; i < 2; i++) {
+        page.jumpTo(page.maxScrollExtent);
+        await tester.pumpAndSettle();
+      }
+    }
+
+    testWidgets('the end of the page is 8 dp under the choices', (
+      tester,
+    ) async {
+      await _pumpScreen(tester);
+      await tester.pumpAndSettle();
+      tester.view.physicalSize = const Size(360, 480);
+      await tester.pumpAndSettle();
+      await toEnd(tester);
+
+      // The footer's own top padding: the list adds no end gap.
+      expect(
+        tester.getRect(find.byKey(const Key('search_show_masters_cta'))).top -
+            tester.getRect(find.byKey(any)).bottom,
+        8,
+      );
+    });
+
+    testWidgets('«Скинути фільтри» is the last row of the list, under the '
+        'choices, not in the footer', (tester) async {
+      await _pumpScreen(tester);
+      await tester.pumpAndSettle();
+      await tap(tester, fourHalf);
+
+      expect(
+        find.ancestor(of: find.byKey(clear), matching: find.byType(ListView)),
+        findsOneWidget,
+      );
+      expect(
+        tester.getRect(find.byKey(clear)).top,
+        tester.getRect(find.byKey(any)).bottom,
+      );
+      expect(
+        tester.getRect(find.byType(BottomInsetSpacer)).top,
+        tester.getRect(find.byKey(clear)).bottom,
+      );
+    });
+
+    for (final (Size size, double scale) in <(Size, double)>[
+      (const Size(360, 640), 1),
+      (const Size(320, 568), 1.3),
+    ]) {
+      testWidgets('«Скинути фільтри», coming with a choice at the end of the '
+          'page, covers none of the choices ($size, text $scale)', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await _pumpScreen(tester);
+        await tester.pumpAndSettle();
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        await toEnd(tester);
+
+        await tap(tester, fourHalf);
+        // The link is a new last row: scroll to it.
+        await toEnd(tester);
+
+        final Rect link = tester.getRect(find.byKey(clear));
+        for (final Key key in <Key>[any, four, fourHalf]) {
+          final Rect choice = tester.getRect(find.byKey(key));
+          expect(choice.overlaps(link), isFalse, reason: '$key');
+          expect(choice.bottom, lessThanOrEqualTo(link.top), reason: '$key');
+        }
+      });
+    }
+
+    // Phase 784 D4 — the link has a face.
+    testWidgets('«Скинути фільтри» is an opaque pill that a press tints', (
+      tester,
+    ) async {
+      await _pumpScreen(tester);
+      await tester.pumpAndSettle();
+      await tap(tester, fourHalf);
+      ShapeDecoration face() => tester
+          .widgetList<DecoratedBox>(
+            find.descendant(
+              of: find.byKey(clear),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .map((DecoratedBox box) => box.decoration)
+          .whereType<ShapeDecoration>()
+          .single;
+
+      expect(face().color, BrandColors.base);
+      expect(face().shadows, VelvetShadows.extrudedSmall);
+      expect(
+        tester.getSize(find.byKey(clear)).height,
+        greaterThanOrEqualTo(48),
+      );
+
+      final TestGesture press = await tester.startGesture(
+        tester.getCenter(find.byKey(clear)),
+      );
+      // fixed-wait-ok: the press highlight starts after the tap-down delay; a held pointer never settles into a finder.
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(face().color, isNot(BrandColors.base));
+      expect(face().color!.a, 1);
+      await press.cancel();
+      await tester.pumpAndSettle();
+      expect(face().color, BrandColors.base);
+    });
+
     for (final double width in <double>[320, 360, 414]) {
       for (final double scale in <double>[1, 1.3]) {
         testWidgets('no overflow at $width dp, text size $scale', (
@@ -2146,8 +2449,42 @@ void main() {
           await tap(tester, fourHalf);
 
           expect(tester.takeException(), isNull);
-          for (final Key key in <Key>[any, four, fourHalf, note]) {
+          for (final Key key in <Key>[any, four, fourHalf]) {
             expect(tester.getRect(find.byKey(key)).right, lessThan(width));
+          }
+        });
+      }
+    }
+
+    for (final double width in <double>[320, 360, 414]) {
+      for (final double scale in <double>[1, 1.3]) {
+        testWidgets('place, district, category and two services: no overflow '
+            'at $width dp, text size $scale', (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await _pumpScreen(tester, withRouter: true);
+          await tester.pumpAndSettle();
+          await _pickSettlement(tester, _kCityWithDistrictsId);
+          await _pickDistrict(tester);
+          await tap(tester, const Key('search_service_type_NAILS'));
+          final ProviderContainer c = ProviderScope.containerOf(
+            tester.element(find.byType(ClientSearchScreen)),
+          );
+          c.read(searchServiceSelectionControllerProvider.notifier)
+            ..toggle('manicure')
+            ..toggle('other');
+          tester.view.physicalSize = Size(width, 2400);
+          await tester.pumpAndSettle();
+
+          expect(tester.takeException(), isNull);
+          for (final Key key in <Key>[
+            const Key('search_district_value_clear'),
+            const Key('search_services_value_clear'),
+          ]) {
+            expect(
+              tester.getRect(find.byKey(key)).right,
+              lessThanOrEqualTo(width),
+            );
           }
         });
       }

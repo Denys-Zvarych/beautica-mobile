@@ -85,9 +85,6 @@ enum _Page {
 
   /// Reaches the bar but has nothing to scroll: tap-around only.
   still,
-
-  /// Nothing of the page runs behind the bar: not probed, reason at the call.
-  skip,
 }
 
 /// Every tab in turn, each probed for what its page can prove.
@@ -102,7 +99,6 @@ Future<void> _probeTabs(
     await _switch(tester, tab.key, rest);
     final String what = '$role ${tab.key}';
     final bool board = tab.value == _Page.board;
-    if (tab.value == _Page.skip) continue;
     try {
       expectPageTappableAroundPill(tester, what: what, besideRight: board);
       if (tab.value == _Page.still) continue;
@@ -229,9 +225,6 @@ void main() {
 
       await _probeTabs(tester, 'client', <Key, _Page>{
         for (final Key tab in _clientTabs) tab: _Page.scrolls,
-        // D9: the pinned «Показати майстрів» button ends the list above the
-        // bar by design.
-        const Key('client-nav-search-center'): _Page.skip,
       }, rest);
     });
   });

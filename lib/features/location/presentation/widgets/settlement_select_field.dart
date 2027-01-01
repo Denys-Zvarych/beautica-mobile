@@ -109,6 +109,7 @@ class SettlementSelectField extends ConsumerStatefulWidget {
     this.errorText,
     this.enabled = true,
     this.onCleared,
+    this.closedBuilder,
   });
 
   /// Stable key on the tappable closed field. Defaults to
@@ -163,6 +164,10 @@ class SettlementSelectField extends ConsumerStatefulWidget {
   /// `null` on every REQUIRED surface (an address must name a place). Non-null
   /// on discovery, where an unset settlement is a legitimate nationwide search.
   final VoidCallback? onCleared;
+
+  /// ADDITIVE (phase 785): the caller's own closed field, see
+  /// [SearchableSelectField.closedBuilder]. `null` → the field as before.
+  final SelectClosedBuilder? closedBuilder;
 
   @override
   ConsumerState<SettlementSelectField> createState() =>
@@ -282,6 +287,7 @@ class _SettlementSelectFieldState extends ConsumerState<SettlementSelectField> {
       errorText: widget.errorText,
       enabled: widget.enabled,
       onClear: widget.onCleared == null ? null : _onClear,
+      closedBuilder: widget.closedBuilder,
       // The disambiguating three-part label is the whole point of the row and
       // must WRAP rather than truncate (D4).
       optionMaxLines: 2,

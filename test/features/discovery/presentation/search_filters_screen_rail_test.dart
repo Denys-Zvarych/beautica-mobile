@@ -1,17 +1,13 @@
-// Phase 13.x (Variant A «Рейка + послуги») — widget regression tests for the
-// redesigned category RAIL + «Всі категорії» SHEET + service-chip DRAWER.
+// Phase 13.x (Variant A «Рейка + послуги»), phase 785 — the second level under
+// the category rail: one services row that opens the services sheet.
 //
-// The sibling search_filters_screen_test.dart proves the five sections and the
-// rail's loading/loaded/empty/error states. THIS file drills the second-level
-// (Variant A) interactions the redesign introduced:
-//   • tapping a rail tile reveals the service-chip drawer for that category;
-//   • re-tapping the active tile collapses the drawer (single-select toggle);
-//   • the «Всі категорії» more-tile opens the full-list bottom sheet, and
-//     picking a category there selects it (updates the controller + label) and
-//     closes the sheet;
-//   • tapping a service chip toggles its selected state (the selection set);
-//   • switching the parent category CLEARS the prior service selection so it
-//     never leaks across categories.
+// The sibling search_filters_screen_test.dart proves the sections and the
+// rail's loading/loaded/empty/error states. THIS file drills the row:
+//   • every row of the phase 785 D9 table (no category, loading, failed, no
+//     services, none / one / two chosen, no name known);
+//   • the row's cross clears the services and keeps the category;
+//   • switching or removing the category clears the services;
+//   • a change made elsewhere (the results page) changes the row.
 //
 // All finders are key/type-based (locale-invariant); category/service NAMES are
 // backend/placeholder data, asserted only as rendered content.
@@ -24,7 +20,7 @@
 // resolved fake list (`categoryServiceOptionsProvider(<slug>).overrideWith(...)`).
 // The fakes are keyed `manicure` / `haircut` so the existing chip-key
 // assertions (`search_service_chip_manicure` / `_haircut`) stay valid — the
-// chip key is `search_service_chip_${option.key}` (see ServiceChipDrawer).
+// chip key is `search_service_chip_${option.key}` (see ServicesSheet).
 
 import 'dart:async';
 
@@ -39,7 +35,8 @@ import 'package:beautica_mobile/features/discovery/data/category_service_reposit
 import 'package:beautica_mobile/features/discovery/domain/category_service_option.dart';
 import 'package:beautica_mobile/features/discovery/presentation/search_filters_screen.dart';
 import 'package:beautica_mobile/features/discovery/presentation/state/search_filters_controller.dart';
-import 'package:beautica_mobile/features/discovery/presentation/widgets/service_chip_drawer.dart';
+import 'package:beautica_mobile/features/discovery/presentation/widgets/locality_tap_row.dart';
+import 'package:beautica_mobile/features/discovery/presentation/widgets/services_sheet.dart';
 import 'package:beautica_mobile/features/services/data/service_repository.dart';
 import 'package:beautica_mobile/features/services/domain/service_category_option.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
@@ -48,6 +45,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
+import '../../../helpers/field_focus.dart';
 import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
 import '../../../helpers/overflow_guard.dart';
@@ -74,7 +72,7 @@ const _categories = <ServiceCategoryOption>[
 
 // Per-slug service-option fakes the async categoryServiceOptionsProvider is
 // overridden to return. Keyed `manicure` / `haircut` so the rendered chips key
-// to `search_service_chip_manicure` / `_haircut` (ServiceChipDrawer builds the
+// to `search_service_chip_manicure` / `_haircut` (ServicesSheet builds the
 // key from `option.key`), keeping the existing assertions valid.
 const _nailsServices = <CategoryServiceOption>[
   CategoryServiceOption(key: 'manicure', displayName: 'Манікюр'),
@@ -97,7 +95,7 @@ class _MockServiceRepository extends Mock implements ServiceRepository {}
 class _MockCategoryServiceRepository extends Mock
     implements CategoryServiceRepository {}
 
-/// Default per-slug async overrides for the service-chip drawer: NAILS / HAIR
+/// Default per-slug async overrides for the services row: NAILS / HAIR
 /// each resolve to their fake family. Pass [serviceOverrides] to [_pumpScreen]
 /// to replace these (e.g. drive a single slug into loading / error / empty).
 ///
@@ -118,7 +116,7 @@ Future<void> _pumpScreen(
   List<Object>? serviceOverrides,
 }) async {
   installOverflowGuard();
-  // Tall surface so the rail + revealed drawer + sheet all lay out on-screen for
+  // Tall surface so the rail + row + sheet all lay out on-screen for
   // hit-testing.
   tester.view.physicalSize = const Size(900, 2400);
   tester.view.devicePixelRatio = 1.0;
@@ -157,117 +155,229 @@ Future<void> _pumpScreen(
 ProviderContainer _container(WidgetTester tester) =>
     ProviderScope.containerOf(tester.element(find.byType(ClientSearchScreen)));
 
+const Key _row = Key('search_services_value');
+const Key _rowClear = Key('search_services_value_clear');
+const Key _done = Key('services_sheet_done');
+
+Future<AppLocalizations> _uk() =>
+    AppLocalizations.delegate.load(const Locale('uk'));
+
+Future<void> _tap(WidgetTester tester, Key key) async {
+  await tester.tap(find.byKey(key));
+  await tester.pumpAndSettle();
+}
+
+String _rowText(WidgetTester tester) =>
+    tester.widget<Text>(find.byKey(_row)).data!;
+
+void _toggle(WidgetTester tester, String key) => _container(
+  tester,
+).read(searchServiceSelectionControllerProvider.notifier).toggle(key);
+
+Set<String> _selected(WidgetTester tester) =>
+    _container(tester).read(searchServiceSelectionControllerProvider);
+
 void main() {
-  group('ClientSearchScreen — rail → drawer reveal', () {
-    testWidgets('drawer is hidden until a category is selected', (
-      tester,
-    ) async {
+  group('ClientSearchScreen — rail → services row', () {
+    testWidgets('no category: no row', (tester) async {
       await _pumpScreen(tester);
 
-      expect(find.byType(ServiceChipDrawer), findsNothing);
+      expect(find.byKey(_row), findsNothing);
     });
 
-    testWidgets('tapping a category reveals its service-chip drawer', (
-      tester,
-    ) async {
+    testWidgets('a category reveals the row; a tap opens the list of its '
+        'services', (tester) async {
       await _pumpScreen(tester);
+      final AppLocalizations l10n = await _uk();
 
-      await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
-      await tester.pumpAndSettle();
+      await _tap(tester, const Key('search_service_type_NAILS'));
+      expect(_rowText(tester), l10n.searchServicesPlaceholder);
+      expect(find.byKey(_rowClear), findsNothing);
 
-      expect(find.byType(ServiceChipDrawer), findsOneWidget);
-      // The overridden async family for NAILS resolves to chips, each keyed.
+      await _tap(tester, _row);
       expect(
-        find.byKey(const Key('search_service_chip_manicure')),
+        find.text(l10n.searchServicesDrawerLabel('Манікюр')),
         findsOneWidget,
       );
+      await _tap(tester, const Key('search_service_chip_manicure'));
+      await _tap(tester, _done);
+
+      expect(_selected(tester), <String>{'manicure'});
+      expect(_rowText(tester), 'Манікюр');
     });
 
-    testWidgets('re-tapping the active category collapses the drawer', (
-      tester,
-    ) async {
+    testWidgets('tapping the active category again removes the row and the '
+        'services', (tester) async {
       await _pumpScreen(tester);
-
-      await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
+      await _tap(tester, const Key('search_service_type_NAILS'));
+      _toggle(tester, 'manicure');
       await tester.pumpAndSettle();
-      expect(find.byType(ServiceChipDrawer), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
-      await tester.pumpAndSettle();
+      await _tap(tester, const Key('search_service_type_NAILS'));
 
       expect(
         _container(tester).read(searchFiltersControllerProvider).categoryKey,
         isNull,
       );
-      expect(find.byType(ServiceChipDrawer), findsNothing);
+      expect(find.byKey(_row), findsNothing);
+      expect(_selected(tester), isEmpty);
     });
-  });
 
-  group('ClientSearchScreen — service-chip selection', () {
-    testWidgets('tapping a chip toggles its selected state', (tester) async {
+    testWidgets('two chosen: the number first, names in the order of the '
+        'list; the cross clears the services and keeps the category', (
+      tester,
+    ) async {
       await _pumpScreen(tester);
-      await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
-      await tester.pumpAndSettle();
+      final AppLocalizations l10n = await _uk();
+      await _tap(tester, const Key('search_service_type_NAILS'));
 
-      // Select.
-      await tester.tap(find.byKey(const Key('search_service_chip_manicure')));
+      // Chosen in the reverse order of the list.
+      _toggle(tester, 'pedicure');
+      _toggle(tester, 'manicure');
       await tester.pumpAndSettle();
       expect(
-        _container(tester).read(searchServiceSelectionControllerProvider),
-        contains('manicure'),
+        _rowText(tester),
+        l10n.searchServicesSelectedNames(2, 'Манікюр, Педикюр'),
       );
 
-      // Toggle off.
-      await tester.tap(find.byKey(const Key('search_service_chip_manicure')));
-      await tester.pumpAndSettle();
+      await _tap(tester, _rowClear);
+
+      expect(_selected(tester), isEmpty);
       expect(
-        _container(tester).read(searchServiceSelectionControllerProvider),
-        isNot(contains('manicure')),
+        _container(tester).read(searchFiltersControllerProvider).categoryKey,
+        'NAILS',
       );
+      expect(_rowText(tester), l10n.searchServicesPlaceholder);
+    });
+
+    testWidgets('no name known: «Обрано N» with a cross', (tester) async {
+      await _pumpScreen(tester);
+      final AppLocalizations l10n = await _uk();
+      await _tap(tester, const Key('search_service_type_NAILS'));
+
+      _toggle(tester, 'gone');
+      await tester.pumpAndSettle();
+
+      expect(_rowText(tester), l10n.searchServicesSelectedCount(1));
+      expect(find.byKey(_rowClear), findsOneWidget);
+    });
+
+    testWidgets('a removal from outside changes the row', (tester) async {
+      await _pumpScreen(tester);
+      await _tap(tester, const Key('search_service_type_NAILS'));
+      _toggle(tester, 'manicure');
+      _toggle(tester, 'pedicure');
+      await tester.pumpAndSettle();
+
+      // The results page removes one chip through the same controller.
+      _toggle(tester, 'manicure');
+      await tester.pumpAndSettle();
+
+      expect(_rowText(tester), 'Педикюр');
+    });
+
+    testWidgets('switching the category clears the services and shows the '
+        'other list', (tester) async {
+      await _pumpScreen(tester);
+      final AppLocalizations l10n = await _uk();
+      await _tap(tester, const Key('search_service_type_NAILS'));
+      _toggle(tester, 'manicure');
+      await tester.pumpAndSettle();
+
+      await _tap(tester, const Key('search_service_type_HAIR'));
+
+      expect(_selected(tester), isEmpty);
+      expect(_rowText(tester), l10n.searchServicesPlaceholder);
+      await _tap(tester, _row);
+      expect(
+        find.byKey(const Key('search_service_chip_haircut')),
+        findsOneWidget,
+      );
+    });
+    testWidgets('spoken as «Послуги · category» with the chosen names as its '
+        'value', (tester) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
+      await _pumpScreen(tester);
+      final AppLocalizations l10n = await _uk();
+      await _tap(tester, const Key('search_service_type_NAILS'));
+      _toggle(tester, 'manicure');
+      _toggle(tester, 'pedicure');
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getSemantics(
+          find.bySemanticsLabel(l10n.searchServicesDrawerLabel('Манікюр')),
+        ),
+        isSemantics(
+          value: l10n.searchServicesSelectedNames(2, 'Манікюр, Педикюр'),
+          isButton: true,
+          hasTapAction: true,
+        ),
+      );
+      handle.dispose();
     });
 
     testWidgets(
-      'switching the parent category clears prior service selections',
+      '«Скинути фільтри» clears the chosen services and the row goes',
       (tester) async {
         await _pumpScreen(tester);
-
-        // Pick NAILS, select a NAILS service.
-        await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
-        await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('search_service_chip_manicure')));
-        await tester.pumpAndSettle();
-        expect(
-          _container(tester).read(searchServiceSelectionControllerProvider),
-          contains('manicure'),
-        );
-
-        // Switch to HAIR — the prior NAILS service selection must NOT leak.
-        await tester.tap(find.byKey(const Key('search_service_type_HAIR')));
+        await _tap(tester, const Key('search_service_type_NAILS'));
+        _toggle(tester, 'manicure');
         await tester.pumpAndSettle();
 
-        expect(
-          _container(tester).read(searchServiceSelectionControllerProvider),
-          isEmpty,
-          reason: 'a category switch must clear the second-level service set',
-        );
-        // The HAIR drawer is now shown with its own family chips.
-        expect(
-          find.byKey(const Key('search_service_chip_haircut')),
-          findsOneWidget,
-        );
+        await _tap(tester, const Key('search_clear_filters'));
+
+        expect(_selected(tester), isEmpty);
+        expect(find.byKey(_row), findsNothing);
       },
     );
+
+    testWidgets('opening the list drops the focus: the keyboard does not come '
+        'back', (tester) async {
+      await _pumpScreen(tester);
+      await _tap(tester, const Key('search_service_type_NAILS'));
+      await _tap(tester, const Key('search_query_field'));
+      expect(tester.testTextInput.isVisible, isTrue);
+
+      await _tap(tester, _row);
+      await _tap(tester, _done);
+
+      expect(
+        fieldHasFocus(tester, find.byKey(const Key('search_query_field'))),
+        isFalse,
+      );
+      expect(tester.testTextInput.isVisible, isFalse);
+    });
+
+    testWidgets('two activations of the row open one sheet', (tester) async {
+      await _pumpScreen(tester);
+      await _tap(tester, const Key('search_service_type_NAILS'));
+
+      // The callback itself: the barrier swallows a second pointer, but not a
+      // second activation (screen reader, keyboard).
+      final VoidCallback open = tester
+          .widget<LocalityTapRow>(
+            find.ancestor(
+              of: find.byKey(_row),
+              matching: find.byType(LocalityTapRow),
+            ),
+          )
+          .onTap!;
+      open();
+      open();
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ServicesSheet), findsOneWidget);
+      await _tap(tester, _done);
+      expect(find.byType(ServicesSheet), findsNothing);
+    });
   });
 
-  // ── Variant A second-level drawer: async loading / error / empty states ─────
-  //
-  // The drawer's service list is now an async family (categoryServiceOptions
-  // Provider). Each state is driven via a per-slug provider/repository override
-  // so it renders deterministically with no real network.
-  group('ClientSearchScreen — service drawer async states', () {
-    testWidgets('LOADING → drawer skeleton, no chips', (tester) async {
-      // A never-completing override keeps the family in AsyncLoading so the
-      // skeleton (with its spinner) stays up.
+  group('ClientSearchScreen — services row async states', () {
+    testWidgets('LOADING → a disabled row; with a choice it counts it', (
+      tester,
+    ) async {
+      final SemanticsHandle handle = tester.ensureSemantics();
       await _pumpScreen(
         tester,
         serviceOverrides: <Object>[
@@ -276,31 +386,29 @@ void main() {
           ),
         ],
       );
-      // pumpAndSettle for the rail (approvedCategories resolves) but the NAILS
-      // family stays pending.
-      await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
-      // Single bounded pumps (NOT settle — the family never completes).
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
+      final AppLocalizations l10n = await _uk();
+      await _tap(tester, const Key('search_service_type_NAILS'));
 
-      // The drawer's loading affordance is the skeleton's spinner; no chips and
-      // no error retry yet.
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(_rowText(tester), l10n.searchServicesPlaceholder);
       expect(
-        find.byKey(const Key('search_service_chip_manicure')),
-        findsNothing,
+        tester.getSemantics(
+          find.bySemanticsLabel(l10n.searchServicesDrawerLabel('Манікюр')),
+        ),
+        isSemantics(hasEnabledState: true, isEnabled: false),
       );
+      await tester.tap(find.byKey(_row), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.byKey(_done), findsNothing);
+
+      _toggle(tester, 'manicure');
+      await tester.pumpAndSettle();
+      expect(_rowText(tester), l10n.searchServicesSelectedCount(1));
+      expect(find.byKey(_rowClear), findsNothing);
+      handle.dispose();
     });
 
-    testWidgets('ERROR → error copy + retry; retry re-fetches and renders chips', (
-      tester,
-    ) async {
-      // The override body reads a mutable flag on every (re-)run: it throws a
-      // StateError first (a Dart Error → Riverpod's defaultRetry does NOT
-      // auto-retry, so the family settles cleanly to AsyncError and the drawer
-      // paints _GridError), then — after retry flips the flag — resolves to the
-      // fake family. This proves the retry's ref.invalidate genuinely re-runs
-      // the provider body (a second fetch), not a dead button.
+    testWidgets('ERROR → the message and retry stand in place of the row; the '
+        'choice stays', (tester) async {
       var fetches = 0;
       var shouldSucceed = false;
 
@@ -318,15 +426,9 @@ void main() {
           }),
         ],
       );
-      final AppLocalizations l10n = await AppLocalizations.delegate.load(
-        const Locale('uk'),
-      );
+      final AppLocalizations l10n = await _uk();
 
       await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
-      // Bounded single pumps until the rejected Future settles the family to
-      // AsyncError → _GridError paints. NOT pumpAndSettle: the keepAlive search
-      // controllers rebuild and could otherwise re-enter a seamless loading
-      // state (Riverpod 3.x seamless-invalidate), masking the error branch.
       for (var i = 0; i < 6; i++) {
         if (find.text(l10n.searchServicesLoadError).evaluate().isNotEmpty) {
           break;
@@ -334,29 +436,15 @@ void main() {
         await tester.pump(const Duration(milliseconds: 50));
       }
 
-      // Error branch: localized services error copy + retry affordance, no chips.
       expect(find.text(l10n.searchServicesLoadError), findsOneWidget);
       expect(find.byKey(const Key('search_categories_retry')), findsOneWidget);
-      expect(
-        find.byKey(const Key('search_service_chip_manicure')),
-        findsNothing,
-      );
+      expect(find.byKey(_row), findsNothing);
       expect(fetches, 1, reason: 'the first reveal fetched once');
+      _toggle(tester, 'manicure');
+      await tester.pumpAndSettle();
 
-      // Tap retry → ref.invalidate(categoryServiceOptionsProvider('NAILS')) →
-      // the provider body re-runs; with the flag flipped it now resolves, so the
-      // chips render — proving the retry re-fetches.
       shouldSucceed = true;
-      await tester.tap(find.byKey(const Key('search_categories_retry')));
-      for (var i = 0; i < 6; i++) {
-        if (find
-            .byKey(const Key('search_service_chip_manicure'))
-            .evaluate()
-            .isNotEmpty) {
-          break;
-        }
-        await tester.pump(const Duration(milliseconds: 50));
-      }
+      await _tap(tester, const Key('search_categories_retry'));
 
       expect(
         fetches,
@@ -364,15 +452,11 @@ void main() {
         reason: 'retry must re-run the provider (a 2nd fetch)',
       );
       expect(find.text(l10n.searchServicesLoadError), findsNothing);
-      expect(
-        find.byKey(const Key('search_service_chip_manicure')),
-        findsOneWidget,
-      );
+      expect(_rowText(tester), 'Манікюр');
+      expect(_selected(tester), <String>{'manicure'});
     });
 
-    testWidgets('EMPTY → drawer collapses (no chips, no skeleton)', (
-      tester,
-    ) async {
+    testWidgets('a category without services has no row', (tester) async {
       await _pumpScreen(
         tester,
         serviceOverrides: <Object>[
@@ -381,15 +465,12 @@ void main() {
           ).overrideWith((ref) async => const <CategoryServiceOption>[]),
         ],
       );
+      final AppLocalizations l10n = await _uk();
 
-      await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
-      await tester.pumpAndSettle();
+      await _tap(tester, const Key('search_service_type_NAILS'));
 
-      // An empty service list collapses the drawer entirely: no chip drawer, no
-      // skeleton, no error.
-      expect(find.byType(ServiceChipDrawer), findsNothing);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(find.text('Не вдалося завантажити послуги'), findsNothing);
+      expect(find.byKey(_row), findsNothing);
+      expect(find.text(l10n.searchServicesLoadError), findsNothing);
     });
   });
 

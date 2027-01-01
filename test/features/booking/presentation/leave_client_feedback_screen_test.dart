@@ -223,6 +223,14 @@ class _CountingClientRepository
 AppLocalizations _l10n(WidgetTester tester) =>
     AppLocalizations.of(tester.element(find.byType(LeaveClientFeedbackScreen)));
 
+List<String> _labels(AppLocalizations l10n) => <String>[
+  l10n.clientReviewRatingLabel1,
+  l10n.clientReviewRatingLabel2,
+  l10n.clientReviewRatingLabel3,
+  l10n.clientReviewRatingLabel4,
+  l10n.clientReviewRatingLabel5,
+];
+
 void main() {
   // Phase 780 — the page is closed (push, sign-out) mid-request.
   for (final bool fails in <bool>[false, true]) {
@@ -388,6 +396,47 @@ void main() {
         ),
       ).called(1);
     });
+
+    // The shared star row on a narrow phone.
+    for (final (double width, double scale, double box)
+        in <(double, double, double)>[
+          (320, 1, 48),
+          (320, 1.3, 48),
+          (360, 1, 52),
+        ]) {
+      testWidgets('$width dp, text $scale: no overflow; five $box x 52 stars, '
+          'each picks its value', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = Size(width, 640);
+        addTearDown(tester.view.reset);
+        await pumpFeedback(tester, detail: (ref) async => _booking());
+        expect(tester.takeException(), isNull);
+
+        for (int n = 1; n <= 5; n++) {
+          final Finder star = find.byKey(ValueKey<String>('review-star-$n'));
+          await Scrollable.ensureVisible(tester.element(star), alignment: 0.5);
+          await tester.pumpAndSettle();
+          final Rect rect = tester.getRect(star);
+          expect(rect.size, Size(box, 52));
+          expect(
+            rect.left,
+            moreOrLessEquals(width / 2 - box * 2.5 + box * (n - 1)),
+          );
+          expect(
+            tester.getSize(
+              find.descendant(of: star, matching: findAssetStar()),
+            ),
+            const Size.square(40),
+          );
+          await tester.tap(star);
+          await tester.pumpAndSettle();
+          expect(find.text(_labels(_l10n(tester))[n - 1]), findsOneWidget);
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
 
     testWidgets('submit is disabled at rating 0 and enabled after a star tap', (
       tester,

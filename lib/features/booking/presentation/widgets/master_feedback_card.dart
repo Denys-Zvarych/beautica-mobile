@@ -219,12 +219,18 @@ class ReviewSectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: <Widget>[
-        Text(text, style: VelvetText.label()),
-        const SizedBox(width: VelvetSpacing.xs),
-        Text(tag, style: emphasized ? _tagAccent : _tagMuted),
-      ],
+    // Full width keeps it left-aligned; the tag drops to a second line when
+    // the two do not fit side by side (narrow screen, large text).
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        spacing: VelvetSpacing.xs,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: <Widget>[
+          Text(text, style: VelvetText.label()),
+          Text(tag, style: emphasized ? _tagAccent : _tagMuted),
+        ],
+      ),
     );
   }
 }

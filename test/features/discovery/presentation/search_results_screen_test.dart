@@ -2151,6 +2151,90 @@ void main() {
       expect(find.byKey(const Key('favorite_master_m99')), findsOneWidget);
     });
 
+    // Phase 785 D17 — the list ends with the free space of the bottom bar, so
+    // that space is added to the 320 dp lead.
+    testWidgets(
+      'a bottom inset of 100 moves the threshold to 420 from the end',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(800, 600);
+        tester.view.padding = const FakeViewPadding(bottom: 100);
+        tester.view.viewPadding = const FakeViewPadding(bottom: 100);
+        addTearDown(tester.view.reset);
+        final repo = _MockSearchRepository();
+        when(
+          () => repo.searchMasters(
+            filters: any(named: 'filters'),
+            page: 0,
+            cancelToken: any(named: 'cancelToken'),
+          ),
+        ).thenAnswer(
+          (_) async => _page<MasterSearchItem>(
+            List<MasterSearchItem>.generate(20, (i) => _master('m$i')),
+            totalPages: 2,
+          ),
+        );
+        when(
+          () => repo.searchSalons(
+            filters: any(named: 'filters'),
+            page: 0,
+            cancelToken: any(named: 'cancelToken'),
+          ),
+        ).thenAnswer((_) async => _page<SalonSearchItem>(const []));
+        when(
+          () => repo.searchMasters(
+            filters: any(named: 'filters'),
+            page: 1,
+            cancelToken: any(named: 'cancelToken'),
+          ),
+        ).thenAnswer(
+          (_) async =>
+              _page<MasterSearchItem>(const [], page: 1, totalPages: 2),
+        );
+
+        await tester.pumpWidget(
+          _host(repo, favorites: _MockFavoriteRepository()),
+        );
+        await tester.pumpAndSettle();
+        final ScrollPosition position = tester
+            .state<ScrollableState>(
+              find.descendant(
+                of: find.byKey(const Key('results_list')),
+                matching: find.byType(Scrollable),
+              ),
+            )
+            .position;
+
+        // The lazy list estimates its end: repeat until the distance holds.
+        Future<void> scrollToFromEnd(double distance) async {
+          for (int i = 0; i < 4; i++) {
+            position.jumpTo(position.maxScrollExtent - distance);
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          expect(position.extentAfter, closeTo(distance, 1));
+        }
+
+        void verifyPage1(int calls) {
+          final verification = calls == 0 ? verifyNever : verify;
+          final result = verification(
+            () => repo.searchMasters(
+              filters: any(named: 'filters'),
+              page: 1,
+              cancelToken: any(named: 'cancelToken'),
+            ),
+          );
+          if (calls > 0) result.called(calls);
+        }
+
+        await scrollToFromEnd(440);
+        verifyPage1(0);
+
+        await scrollToFromEnd(400);
+        await tester.pump(const Duration(milliseconds: 16));
+        verifyPage1(1);
+      },
+    );
+
     testWidgets('a first page that does not fill the viewport loads the next '
         'page with NO scroll', (tester) async {
       final repo = _MockSearchRepository();

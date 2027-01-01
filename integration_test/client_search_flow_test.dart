@@ -55,7 +55,7 @@ import 'package:beautica_mobile/features/discovery/domain/search_filters.dart';
 import 'package:beautica_mobile/features/discovery/presentation/search_results_screen.dart';
 import 'package:beautica_mobile/features/discovery/presentation/state/search_filters_controller.dart';
 import 'package:beautica_mobile/features/discovery/presentation/widgets/master_result_card.dart';
-import 'package:beautica_mobile/features/discovery/presentation/widgets/service_chip_drawer.dart';
+import 'package:beautica_mobile/features/discovery/presentation/widgets/services_sheet.dart';
 import 'package:beautica_mobile/features/shell/presentation/client_shell.dart';
 import 'package:beautica_mobile/l10n/app_localizations.dart';
 import 'package:beautica_mobile/routing/route_names.dart';
@@ -228,7 +228,7 @@ void main() {
       );
       expect(cityValue.data, 'м. Київ');
 
-      // ── Select a category in the rail (NAILS) → reveals the chip drawer ───
+      // ── Select a category in the rail (NAILS) → reveals the services row ───
       // pickCity's scroll left the viewport on the locality block — scroll
       // back down to the rail before tapping it.
       await scrollFilterFieldIntoView(
@@ -238,17 +238,19 @@ void main() {
       await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
       await tester.pumpAndSettle();
 
-      // Variant A second level: the recessed service-chip drawer opens with the
-      // NAILS family chips fetched live from the fake backend's
-      // GET /service-types?categoryName=NAILS slice (slug CLASSIC_MANICURE).
+      // Second level: the services row opens the sheet with the NAILS family
+      // fetched from the fake backend's GET /service-types?categoryName=NAILS
+      // slice (slug CLASSIC_MANICURE).
       await scrollFilterFieldIntoView(
         tester,
-        const Key('search_service_chip_CLASSIC_MANICURE'),
+        const Key('search_services_value'),
       );
+      await tester.tap(find.byKey(const Key('search_services_value')));
+      await tester.pumpAndSettle();
       expect(
-        find.byType(ServiceChipDrawer),
+        find.byType(ServicesSheet),
         findsOneWidget,
-        reason: 'selecting a category must reveal its service-chip drawer',
+        reason: 'the services row must open the list of the category',
       );
       expect(
         find.byKey(const Key('search_service_chip_CLASSIC_MANICURE')),
@@ -257,12 +259,11 @@ void main() {
             'the NAILS service-types endpoint slice renders a keyed chip '
             '(key = slug CLASSIC_MANICURE)',
       );
-
-      // Tap a service chip — exercises the (currently INERT) second-level
-      // selection. It toggles UI state but is NOT carried on SearchFilters yet.
       await tester.tap(
         find.byKey(const Key('search_service_chip_CLASSIC_MANICURE')),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('services_sheet_done')));
       await tester.pumpAndSettle();
 
       // ── Drag the price slider down from the «будь-яка» ceiling ────────────
@@ -1210,14 +1211,10 @@ void main() {
       await tester.pumpAndSettle(const Duration(seconds: 1));
       AppHarness.expectLocation(router, RouteNames.clientSearch);
 
-      // Before selecting a category the service drawer + count badge are absent.
-      expect(find.byType(ServiceChipDrawer), findsNothing);
-      expect(
-        find.byKey(const Key('search_services_selected_count')),
-        findsNothing,
-      );
+      // Before selecting a category there is no services row.
+      expect(find.byKey(const Key('search_services_value')), findsNothing);
 
-      // ── Select the NAILS category → the service-chip drawer reveals ─────────
+      // ── Select the NAILS category → the services row appears ────────────────
       // `_CategorySection` sits below the fold at the flutter-tester's short,
       // wide Size(800, 600) — scroll it into view before tapping into it.
       await scrollFilterFieldIntoView(
@@ -1226,41 +1223,24 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
       await tester.pumpAndSettle();
-      await scrollFilterFieldIntoView(
-        tester,
-        const Key('search_service_chip_CLASSIC_MANICURE'),
-      );
-      expect(find.byType(ServiceChipDrawer), findsOneWidget);
-      // Both seeded NAILS service types render keyed chips (key = slug).
-      expect(
-        find.byKey(const Key('search_service_chip_CLASSIC_MANICURE')),
-        findsOneWidget,
-      );
-      expect(
-        find.byKey(const Key('search_service_chip_GEL_MANICURE')),
-        findsOneWidget,
-      );
 
-      // ── Select the FIRST service chip → the active-count badge appears ──────
-      await tester.tap(
-        find.byKey(const Key('search_service_chip_CLASSIC_MANICURE')),
+      // ── Select TWO services in the sheet (multi-select) ─────────────────────
+      await AppHarness.pickSearchServices(tester, <String>[
+        'CLASSIC_MANICURE',
+        'GEL_MANICURE',
+      ]);
+      final AppLocalizations rowL10n = await AppLocalizations.delegate.load(
+        const Locale('uk'),
       );
-      await tester.pumpAndSettle();
       expect(
-        find.byKey(const Key('search_services_selected_count')),
-        findsOneWidget,
-        reason: 'selecting one service must surface the active-count badge',
-      );
-
-      // ── Select the SECOND service chip (multi-select) ───────────────────────
-      await tester.tap(
-        find.byKey(const Key('search_service_chip_GEL_MANICURE')),
-      );
-      await tester.pumpAndSettle();
-      // The badge persists with two services selected.
-      expect(
-        find.byKey(const Key('search_services_selected_count')),
-        findsOneWidget,
+        tester
+            .widget<Text>(find.byKey(const Key('search_services_value')))
+            .data,
+        rowL10n.searchServicesSelectedNames(
+          2,
+          'Класичний манікюр, Манікюр гель-лак',
+        ),
+        reason: 'the row must name both chosen services',
       );
 
       // ── Apply → push /search/results, firing the scoped search ──────────────
@@ -1362,18 +1342,14 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
       await tester.pumpAndSettle();
-      await scrollFilterFieldIntoView(
-        tester,
-        const Key('search_service_chip_CLASSIC_MANICURE'),
+      await AppHarness.pickSearchServices(tester, <String>['CLASSIC_MANICURE']);
+      final AppLocalizations rowL10n = await AppLocalizations.delegate.load(
+        const Locale('uk'),
       );
-      await tester.tap(
-        find.byKey(const Key('search_service_chip_CLASSIC_MANICURE')),
-      );
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const Key('search_services_selected_count')),
-        findsOneWidget,
-      );
+      String rowText() => tester
+          .widget<Text>(find.byKey(const Key('search_services_value')))
+          .data!;
+      expect(rowText(), 'Класичний манікюр');
 
       // ── Switch the category to BROWS → the prior selection must clear ───────
       await scrollFilterFieldIntoView(
@@ -1383,27 +1359,27 @@ void main() {
       await tester.tap(find.byKey(const Key('search_service_type_BROWS')));
       await tester.pumpAndSettle();
 
-      // The drawer repopulated with the BROWS service type; the NAILS chip is
-      // gone and the active-count badge collapsed (selection cleared).
+      // The row is back to its placeholder (selection cleared) and the sheet
+      // offers the BROWS services only.
       await scrollFilterFieldIntoView(
         tester,
-        const Key('search_service_chip_BROW_CORRECTION'),
+        const Key('search_services_value'),
       );
+      expect(rowText(), rowL10n.searchServicesPlaceholder);
+      await tester.tap(find.byKey(const Key('search_services_value')));
+      await tester.pumpAndSettle();
       expect(
         find.byKey(const Key('search_service_chip_BROW_CORRECTION')),
         findsOneWidget,
-        reason: 'the drawer must repopulate with the new category services',
+        reason: 'the sheet must list the new category services',
       );
       expect(
         find.byKey(const Key('search_service_chip_CLASSIC_MANICURE')),
         findsNothing,
         reason: 'the prior category service chip must no longer be offered',
       );
-      expect(
-        find.byKey(const Key('search_services_selected_count')),
-        findsNothing,
-        reason: 'switching category clears the selection → the badge collapses',
-      );
+      await tester.tap(find.byKey(const Key('services_sheet_done')));
+      await tester.pumpAndSettle();
 
       // ── Apply with NO BROWS service picked → NO serviceTypeSlugs on the wire ─
       // Not `pumpAndSettle()` — see [AppHarness.pumpUntilFound]'s doc comment
@@ -1434,6 +1410,87 @@ void main() {
       expect(fb.lastSearchSalonsServiceTypeSlugs, isNull);
 
       expect(fb.getMasterCalls, 0);
+    },
+    timeout: const Timeout(Duration(seconds: 90)),
+  );
+
+  // ──────────────────────────────────────────────────────────────────────────
+  // Phase 785 — the compact page end to end: a place with districts, a category
+  // and two services; one chip removed on the results page; the row follows and
+  // its cross leaves a search without services.
+  // ──────────────────────────────────────────────────────────────────────────
+  testWidgets(
+    'CLIENT chooses two services, removes one on the results and clears the '
+    'rest from the row',
+    (tester) async {
+      final fb = FakeBackend()..currentRole = UserRole.client;
+      final GoRouter router = await AppHarness.boot(tester, fb);
+      await AppHarness.loginAs(tester, fb, UserRole.client);
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      await tester.tap(find.byKey(const Key('client-nav-search-center')));
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      final AppLocalizations l10n = await AppLocalizations.delegate.load(
+        const Locale('uk'),
+      );
+      const Key row = Key('search_services_value');
+      String rowText() => tester.widget<Text>(find.byKey(row)).data!;
+      Future<void> showResults() async {
+        await tester.tap(find.byKey(const Key('search_show_masters_cta')));
+        await AppHarness.pumpUntilFound(
+          tester,
+          find.byKey(const Key('results_list')),
+        );
+      }
+
+      await AppHarness.pickSettlement(
+        tester,
+        'city-with-districts',
+        fieldKey: const Key('search_city_value'),
+      );
+      expect(
+        find.byKey(const Key('search_district_value')),
+        findsOneWidget,
+        reason: 'a city with districts shows «Район» beside the place',
+      );
+
+      await scrollFilterFieldIntoView(
+        tester,
+        const Key('search_service_type_NAILS'),
+      );
+      await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
+      await tester.pumpAndSettle();
+      await AppHarness.pickSearchServices(tester, <String>[
+        'CLASSIC_MANICURE',
+        'GEL_MANICURE',
+      ]);
+
+      await showResults();
+      expect(
+        fb.lastSearchMastersServiceTypeSlugs,
+        unorderedEquals(<String>['CLASSIC_MANICURE', 'GEL_MANICURE']),
+      );
+      final Finder chip = find.byKey(
+        const Key('results_filter_chip_service_CLASSIC_MANICURE'),
+      );
+      await tester.ensureVisible(chip);
+      await tester.tap(chip);
+      await AppHarness.pumpUntilFound(
+        tester,
+        find.byKey(const Key('results_list')),
+      );
+      await AppHarness.settle(tester);
+      expect(fb.lastSearchMastersServiceTypeSlugs, <String>['GEL_MANICURE']);
+      router.pop();
+      await AppHarness.settle(tester);
+
+      await scrollFilterFieldIntoView(tester, row);
+      expect(rowText(), 'Манікюр гель-лак');
+      await tester.tap(find.byKey(const Key('search_services_value_clear')));
+      await tester.pumpAndSettle();
+      expect(rowText(), l10n.searchServicesPlaceholder);
+
+      await showResults();
+      expect(fb.lastSearchMastersServiceTypeSlugs, isNull);
     },
     timeout: const Timeout(Duration(seconds: 90)),
   );
@@ -1524,7 +1581,7 @@ void main() {
       );
 
       // ── EDIT — clear the settlement via its own inline «×» affordance ───────
-      await tester.tap(find.byKey(const Key('select-field-clear')));
+      await tester.tap(find.byKey(const Key('search_settlement_clear')));
       await tester.pumpAndSettle();
 
       final l10n = await AppLocalizations.delegate.load(const Locale('uk'));
@@ -1758,7 +1815,7 @@ void main() {
         reason: 'a location-only state never surfaces «Скинути фільтри»',
       );
 
-      // ── Apply a category (NAILS) → the drawer opens + the reset link shows ──
+      // ── Apply a category (NAILS) → the row appears + the reset link shows ──
       // `_CategorySection` is below the fold at the flutter-tester's
       // Size(800, 600) (query field + three-field locality block + the sticky
       // footer eat the budget), and the body's `SliverChildListDelegate` never
@@ -1770,7 +1827,12 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('search_service_type_NAILS')));
       await tester.pumpAndSettle();
-      expect(find.byType(ServiceChipDrawer), findsOneWidget);
+      expect(find.byKey(const Key('search_services_value')), findsOneWidget);
+      // The link is the last row of the list.
+      await scrollFilterFieldIntoView(
+        tester,
+        const Key('search_clear_filters'),
+      );
       expect(
         find.byKey(const Key('search_clear_filters')),
         findsOneWidget,
@@ -1782,11 +1844,11 @@ void main() {
       await tester.tap(find.byKey(const Key('search_clear_filters')));
       await tester.pumpAndSettle();
 
-      // The category cleared → the drawer collapses and the reset link hides.
+      // The category cleared → the row goes and the reset link hides.
       expect(
-        find.byType(ServiceChipDrawer),
+        find.byKey(const Key('search_services_value')),
         findsNothing,
-        reason: 'clearing the category collapses its service-chip drawer',
+        reason: 'clearing the category removes its services row',
       );
       expect(find.byKey(const Key('search_clear_filters')), findsNothing);
 

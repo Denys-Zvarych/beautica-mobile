@@ -3,7 +3,7 @@
 // extracted for `exclusive`; keep this file free of the newer parameters.
 
 import 'package:beautica_mobile/core/theme/brand_colors.dart';
-import 'package:beautica_mobile/features/discovery/presentation/widgets/service_chip_drawer.dart';
+import 'package:beautica_mobile/features/discovery/presentation/widgets/service_chip.dart';
 import 'package:flutter/material.dart';
 
 import 'helpers/golden_pump.dart';
