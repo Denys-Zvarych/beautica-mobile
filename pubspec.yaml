@@ -5,7 +5,7 @@ description: "Beautica — beauty services booking platform (Flutter app)"
 publish_to: 'none'
 
 # Version: 1.0.0+1 — bumped via Phase 11.6 release discipline.
-version: 1.18.0+24
+version: 1.18.1+25
 
 environment:
   sdk: ^3.11.5
@@ -520,7 +520,7 @@ flutter:
     - assets/lottie/
 
     # TLS certificate for Dio cert-pinning (MEDIUM-3, mobile-security 2026-05-27).
-    # The ISRG Root X1 PEM is used by IOHttpClientAdapter on both Android
+    # The ISRG root PEMs (X1, X2, YR, YE) are used by IOHttpClientAdapter on both Android
     # (belt — alongside network_security_config.xml) and iOS (suspenders —
     # no OS-level equivalent to Android's network_security_config).
     - assets/certs/

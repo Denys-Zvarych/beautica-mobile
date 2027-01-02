@@ -5,7 +5,7 @@ name: Nightly
 # Matrix over the ref: each ref gets its own dispatch, wait, skip rule and report.
 #
 # GitHub runs `schedule:` triggers from the DEFAULT branch's copy of a workflow file,
-# so this file (the only one with a schedule) lives on main. It merely dispatches
+# so the schedule of this file works only once it lives on main. It merely dispatches
 # pr-validate.yml on the matrix ref, so the dispatched run uses that ref's workflow AND
 # code (no workflow/code skew, phase 396). pr-validate.yml itself has no `schedule:`
 # (guarded by scripts/forbid_schedule_in_pr_validate.sh).

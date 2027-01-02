@@ -373,6 +373,34 @@ void main() {
       },
     );
 
+    // Phase 797 (D3) — App Check refuses the resend.
+    testWidgets('6d. resend 403 APP_CHECK_FAILED shows the App Check copy', (
+      tester,
+    ) async {
+      int resendCalls = 0;
+      await _pump(
+        tester,
+        onRequestOtp: () async {
+          resendCalls++;
+          throw const PhoneIdentityFailure(
+            code: PhoneIdentityErrorCode.appCheckFailed,
+          );
+        },
+        onVerify: (code) async => 'ticket',
+      );
+
+      // fixed-wait-ok: TTL crossing — the 30 s mount cooldown of the row.
+      await tester.pump(const Duration(seconds: 31));
+      await tester.tap(find.byKey(const ValueKey<String>('reset_otp_resend')));
+      await tester.pumpAndSettle();
+
+      final l10n = AppLocalizations.of(
+        tester.element(find.byKey(const ValueKey<String>('reset_otp_submit'))),
+      );
+      expect(resendCalls, 1);
+      expect(find.text(l10n.errAppCheckFailed), findsOneWidget);
+    });
+
     // ── 6c. The SIBLING arm of the same defect ──────────────────────────────
     //
     // mobile-security MEDIUM (2026-09-16). Test 6 above drives

@@ -9,7 +9,7 @@
 // ===========================================================================
 // The authenticated API path (see `core/network/dio_provider.dart`,
 // `initCertPinning`) validates TLS against a PINNED [SecurityContext] that
-// trusts only two hard-coded ISRG roots. A reviewer looking at this file will
+// trusts only four hard-coded ISRG roots. A reviewer looking at this file will
 // notice the media path does the OPPOSITE — it trusts the OS store — and may
 // be tempted to "fix the asymmetry" by pinning here too. Do NOT. That would
 // brick every avatar on a silent CA rotation:

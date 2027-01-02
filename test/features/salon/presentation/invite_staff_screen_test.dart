@@ -751,6 +751,23 @@ void main() {
       await pumpPastVelvetSnack(tester);
     });
 
+    // Phase 797 (D3).
+    testWidgets('503 APP_CHECK_UNAVAILABLE shows the App Check copy, not the '
+        'generic copy', (tester) async {
+      final (_, l10n) = await submitWith(
+        tester,
+        const PhoneIdentityFailure(
+          code: PhoneIdentityErrorCode.appCheckUnavailable,
+        ),
+      );
+      expectVelvetSnack(
+        l10n.errAppCheckUnavailable,
+        variant: VelvetSnackVariant.error,
+      );
+      expect(find.text(l10n.inviteStaffErrorGeneric), findsNothing);
+      await pumpPastVelvetSnack(tester);
+    });
+
     // Regression pin — a plain 409 with NO `data.code` must still fall
     // through to the generic copy: the inline branch keys on the TYPED
     // failure, not the bare status code.

@@ -16,14 +16,15 @@
     Resource precedence is buildType > flavor > main, so src/debug's config (which adds
     cleartext for local dev addresses) still wins for debug builds of either flavor.
 
-    Trust anchors in the flavor files: ISRG Root X1 (to 2035) AND ISRG Root X2
-    (to 2040), same bytes as assets/certs/ (loaded by lib/core/network/dio_provider.dart
+    Trust anchors in the flavor files: ISRG Root X1 (to 2035), X2 (to 2040),
+    YR and YE (both to 2045), same bytes as assets/certs/ (loaded by lib/core/network/dio_provider.dart
     — keep in lockstep). Verified live 2026-10-25:
         api.beautica.app (prod): Let's Encrypt YR2 <- ISRG Root YR <- cross-signed by ISRG Root X1
         beautica-backend-staging.up.railway.app: Let's Encrypt YE2 <- ISRG Root YE <- cross-signed by ISRG Root X2
-    Both roots are kept in both files: widening only adds chains an X1-only anchor
-    already accepted plus the shortened (cross-sign dropped) ones; dropping either
-    would fail closed on a CA-rotation. NOT an SPKI pin, deliberately — see the
+    All four roots are kept in every flavor file: widening only adds chains X1 / X2
+    already vouch for plus the shortened (cross-sign dropped) ones; without YR / YE
+    an installed build loses the API once the cross-signed copy is no longer sent,
+    and dropping any of them would fail closed on a CA-rotation. NOT an SPKI pin, deliberately — see the
     "why root and not intermediate" analysis in dio_provider.dart. Never add leaf or
     intermediate pins.
 -->

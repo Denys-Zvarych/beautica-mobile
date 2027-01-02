@@ -200,7 +200,7 @@ Future<void> main() async {
   // startup — hence no `await`.
   unawaited(_warmSharedSvgs());
 
-  // MEDIUM-3 (mobile-security 2026-05-27): pre-load ISRG Root X1 cert for
+  // MEDIUM-3 (mobile-security 2026-05-27): pre-load the ISRG root certs for
   // Dio IOHttpClientAdapter cert-pinning. Must complete before runApp so
   // the SecurityContext is cached before any provider reads dioProvider.
   await StartupTrace.async(StartupSlice.certPinning, initCertPinning);
