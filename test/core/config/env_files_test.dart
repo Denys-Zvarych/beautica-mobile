@@ -163,6 +163,11 @@ void main() {
           mediaHosts: MediaConfig.parseForTest(
             e.value['BEAUTICA_MEDIA_ORIGIN']!,
           ),
+          noteMediaHosts: MediaConfig.parseForTest(
+            e.value['BEAUTICA_NOTE_MEDIA_ORIGIN']!,
+          ),
+          appStoreId: e.value['BEAUTICA_APP_STORE_ID']!,
+          googleServerClientId: e.value['GOOGLE_SERVER_CLIENT_ID']!,
         );
 
         expect(result.errors, isEmpty);

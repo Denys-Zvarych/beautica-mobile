@@ -1038,6 +1038,72 @@ List<String> firebaseInjectViolations(String text) {
   return v;
 }
 
+/// The step's `run: |` body with ONLY the block's own indent removed, so the
+/// nesting the shell sees is kept (`WorkflowStep.field` trims every line).
+String _indentedRun(WorkflowStep s) {
+  final int key = _findKey(s.lines, 'run', s.fieldIndent);
+  if (key < 0) return '';
+  final List<String> body = <String>[
+    for (final int i in _children(s.lines, key)) s.lines[i],
+  ];
+  final int base =
+      body.where((String l) => l.trim().isNotEmpty).map(_indent).firstOrNull ??
+      0;
+  return body
+      .map((String l) => l.length >= base ? l.substring(base) : l.trimLeft())
+      .join('\n');
+}
+
+/// Phase 797 D2 — the project check runs in the inject step, blocking.
+List<String> firebaseProjectViolations(String text) {
+  final List<WorkflowStep> steps = Workflow(text).steps('build');
+  // At the block's own indent: a call nested in another statement is no call.
+  final RegExp call = RegExp(
+    r'^if ! \./scripts/ci/check_google_services\.sh "\$gs" '
+    r'config/env/prod\.json; then\n(  rm -f "\$gs"\n)?  exit 1\nfi$',
+    multiLine: true,
+  );
+  final int check = steps.indexWhere(
+    (WorkflowStep s) => call.hasMatch(_indentedRun(s)),
+  );
+  if (check < 0) {
+    return <String>['no blocking check_google_services.sh call with exit 1'];
+  }
+  final List<String> v = <String>[];
+  final WorkflowStep s = steps[check];
+  final String run = _indentedRun(s);
+  if (!_blocking(s)) {
+    v.add('project check step must have no `if:` / continue-on-error');
+  }
+  final String before = run.substring(0, call.firstMatch(run)!.start);
+  if (RegExp(r'^[^#\n]*\bexit 0\b', multiLine: true).hasMatch(before)) {
+    v.add('no `exit 0` may precede the project check');
+  }
+  // An `if` left open before the call would skip it even without re-indenting.
+  final int opened = RegExp(
+    r'^\s*(if|for|while|case)\b',
+    multiLine: true,
+  ).allMatches(before).length;
+  final int closed = RegExp(
+    r'^\s*(fi|done|esac)\b',
+    multiLine: true,
+  ).allMatches(before).length;
+  if (opened != closed) {
+    v.add('project check must not sit inside another statement');
+  }
+  final int decode = run.indexOf('base64 --decode > "\$gs"');
+  if (decode < 0 || decode > call.firstMatch(run)!.start) {
+    v.add('project check must run after the json is decoded');
+  }
+  final int upload = steps.indexWhere(
+    (WorkflowStep e) => _uses(e, 'actions/upload-artifact'),
+  );
+  if (upload < 0 || check > upload) {
+    v.add('project check must run before the first upload');
+  }
+  return v;
+}
+
 List<String> firebaseAabCheckViolations(String text) {
   final List<WorkflowStep> steps = Workflow(text).steps('build');
   final List<String> v = <String>[];
@@ -1583,6 +1649,10 @@ void main() {
         'jq-checked for com.beautica.app, between setup and build', () {
       expect(firebaseInjectViolations(wf), isEmpty);
     });
+    test('797 D2: google-services.json project is checked against prod.json, '
+        'blocking, before any upload', () {
+      expect(firebaseProjectViolations(wf), isEmpty);
+    });
     test('D13: built AAB is checked for google_app_id after resolve, '
         'before verify', () {
       expect(firebaseAabCheckViolations(wf), isEmpty);
@@ -2084,6 +2154,61 @@ void main() {
         mutate(wf, '--flavor prod \\\n', '--flavor prod --build-number=9 \\\n'),
       );
     });
+    // --- 797 D2 Firebase project -----------------------------------------
+    const String projectCall =
+        '          if ! ./scripts/ci/check_google_services.sh "\$gs" '
+        'config/env/prod.json; then\n'
+        '            rm -f "\$gs"\n'
+        '            exit 1\n'
+        '          fi\n';
+    test('797: project check removed from the inject step', () {
+      red(firebaseProjectViolations, mutate(wf, projectCall, ''));
+    });
+    test('797: project check neutralised with || true', () {
+      red(
+        firebaseProjectViolations,
+        mutate(
+          wf,
+          projectCall,
+          '          ./scripts/ci/check_google_services.sh "\$gs" '
+          'config/env/prod.json || true\n',
+        ),
+      );
+    });
+    test('797: project check wrapped in an if', () {
+      final String nested = projectCall
+          .split('\n')
+          .map((String l) => l.isEmpty ? l : '  $l')
+          .join('\n');
+      red(
+        firebaseProjectViolations,
+        mutate(
+          wf,
+          projectCall,
+          '          if [ -n "\${CHECK_PROJECT:-}" ]; then\n'
+          '$nested'
+          '          fi\n',
+        ),
+      );
+    });
+    test('797: exit 0 before the project check', () {
+      red(
+        firebaseProjectViolations,
+        mutate(wf, projectCall, '          exit 0\n$projectCall'),
+      );
+    });
+    test('797: inject step made non-blocking', () {
+      red(
+        firebaseProjectViolations,
+        mutate(
+          wf,
+          '      - name: Inject google-services.json (Firebase push)\n',
+          '      - name: Inject google-services.json (Firebase push)\n'
+              '        continue-on-error: true\n',
+        ),
+      );
+    });
+
     // --- D13 Firebase config ---------------------------------------------
     const String gsEnv =
         '          GOOGLE_SERVICES_JSON_BASE64: '

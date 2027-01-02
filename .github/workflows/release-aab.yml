@@ -41,7 +41,9 @@ name: Release AAB
 # Firebase push (D13): secret BEAUTICA_GOOGLE_SERVICES_JSON_BASE64 (ci-trusted-secrets,
 # `base64 -w0 google-services.json`) is REQUIRED on every run, dry runs included. It is
 # decoded into android/app/google-services.json (umask 077) and jq-checked for a
-# `com.beautica.app` client. build.gradle.kts silently builds push-less when the json is
+# `com.beautica.app` client, and scripts/ci/check_google_services.sh (797 D2) requires its
+# project_number to be the one in front of GOOGLE_SERVER_CLIENT_ID in config/env/prod.json.
+# build.gradle.kts silently builds push-less when the json is
 # missing or lacks the prod client, so after the build the AAB's base resource table must
 # carry the plugin-generated `google_app_id` and this json's mobilesdk_app_id, or the run
 # fails. The json and the plugin's generated values (build/app/generated/res/
@@ -178,6 +180,11 @@ jobs:
               "$gs" > /dev/null; then
             rm -f "$gs"
             echo "::error::google-services.json has no client for package com.beautica.app"
+            exit 1
+          fi
+          # 797 D2: the file must belong to the Firebase project of prod.json.
+          if ! ./scripts/ci/check_google_services.sh "$gs" config/env/prod.json; then
+            rm -f "$gs"
             exit 1
           fi
           echo "google-services.json injected (client com.beautica.app present)"
