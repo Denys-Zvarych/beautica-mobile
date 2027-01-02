@@ -37,6 +37,8 @@ import 'package:url_launcher_platform_interface/url_launcher_platform_interface.
 
 import '../../../helpers/fakes/fake_auth_repository.dart';
 import '../../../helpers/fakes/fake_secure_storage.dart';
+import '../../../helpers/velvet_snack_matchers.dart';
+import 'package:beautica_mobile/shared/feedback/velvet_snack.dart';
 import 'package:beautica_mobile/core/errors/failure_retry_policy.dart';
 
 // ---------------------------------------------------------------------------
@@ -294,6 +296,36 @@ void main() {
           find.byKey(const ValueKey<String>('auth_banner_action')),
           findsNothing,
         );
+      });
+    }
+
+    // Phase 797 (D3) — transport and server failures: a snack, no banner.
+    for (final (String name, Failure failure, String copy)
+        in <(String, Failure, String)>[
+          ('offline', const NetworkFailure(), l10n.errNetwork),
+          (
+            'timeout',
+            const NetworkFailure(mayHaveReachedServer: true),
+            l10n.errNetwork,
+          ),
+          ('5xx', const ServerFailure(statusCode: 500), l10n.errServer),
+        ]) {
+      testWidgets('4b. send code $name shows its copy, stays, and can be '
+          'retried', (tester) async {
+        final h = _makeContainerWithRepo();
+        addTearDown(h.container.dispose);
+        h.repo.sendRegistrationCodeFailure = failure;
+        await _pump(tester, h.container);
+
+        await _submitPhone(tester, '0671234567');
+
+        expectVelvetSnack(copy, variant: VelvetSnackVariant.error);
+        expect(find.text('code-step'), findsNothing);
+        await pumpPastVelvetSnack(tester);
+
+        await _submitPhone(tester, '0671234567');
+        expect(h.repo.sendRegistrationCodeCalls, hasLength(2));
+        await pumpPastVelvetSnack(tester);
       });
     }
 

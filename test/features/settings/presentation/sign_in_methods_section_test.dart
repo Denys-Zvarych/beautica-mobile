@@ -780,6 +780,38 @@ void main() {
       await pumpPastVelvetSnack(tester);
     });
 
+    // Phase 797 (D3) — App Check refused / unavailable, and offline.
+    for (final (String name, Failure failure, String copy)
+        in <(String, Failure, String)>[
+          (
+            '403 APP_CHECK_FAILED',
+            const PhoneIdentityFailure(
+              code: PhoneIdentityErrorCode.appCheckFailed,
+            ),
+            l10n.errAppCheckFailed,
+          ),
+          (
+            '503 APP_CHECK_UNAVAILABLE',
+            const PhoneIdentityFailure(
+              code: PhoneIdentityErrorCode.appCheckUnavailable,
+            ),
+            l10n.errAppCheckUnavailable,
+          ),
+          ('offline', const NetworkFailure(), l10n.errNetwork),
+        ]) {
+      testWidgets('A10. password row $name shows its copy and does NOT '
+          'navigate', (tester) async {
+        final _Harness h = _Harness();
+        h.repo.requestChangePasswordOtpResult = failure;
+        await h.pump(tester);
+        await tester.tap(_k('signin-methods-password'));
+        await tester.pumpAndSettle();
+        expect(find.text('change-password'), findsNothing);
+        expectVelvetSnack(copy, variant: VelvetSnackVariant.error);
+        await pumpPastVelvetSnack(tester);
+      });
+    }
+
     // mobile-perf MEDIUM fix (moved from settings_screen_test.dart, DEV-4) —
     // the row surfaces the in-flight OTP request (dimmed + spinner).
     testWidgets(

@@ -353,6 +353,24 @@ void main() {
       expect(find.text(l10n.errAppCheckFailed), findsOneWidget);
     });
 
+    // Phase 797 (D3).
+    testWidgets('503 APP_CHECK_UNAVAILABLE shows the send banner', (
+      tester,
+    ) async {
+      final _Harness h = _Harness(_legacy);
+      addTearDown(h.container.dispose);
+      h.repo.sendPhoneCodeFailure = const PhoneIdentityFailure(
+        code: PhoneIdentityErrorCode.appCheckUnavailable,
+      );
+      await _pump(tester, h, initialLocation: RouteNames.addPhone);
+
+      await tester.enterText(_key('add_phone'), '0931112233');
+      await _tapAndSettle(tester, _key('add_phone_submit'));
+
+      expect(_key('phone_send_error'), findsOneWidget);
+      expect(find.text(l10n.errAppCheckUnavailable), findsOneWidget);
+    });
+
     testWidgets('«Вийти» logs out', (tester) async {
       final _Harness h = _Harness(_legacy);
       addTearDown(h.container.dispose);
@@ -537,6 +555,30 @@ void main() {
 
       expect(h.repo.verifyPhoneCodeCalls.last.currentPassword, 'Right1');
       expect(h.hostResult, isTrue);
+    });
+
+    // Phase 797 (D3).
+    testWidgets('503 APP_CHECK_UNAVAILABLE on resend shows its copy', (
+      tester,
+    ) async {
+      final _Harness h = _Harness(_verified);
+      addTearDown(h.container.dispose);
+      await _pump(tester, h, initialLocation: '/host');
+      await _tapAndSettle(tester, find.byKey(const Key('host-open')));
+
+      h.repo.sendPhoneCodeFailure = const PhoneIdentityFailure(
+        code: PhoneIdentityErrorCode.appCheckUnavailable,
+      );
+      // fixed-wait-ok: TTL crossing — the arrival cooldown must fully elapse.
+      await tester.pump(
+        const Duration(seconds: kPhoneCodeResendCooldownSeconds),
+      );
+      await _tapAndSettle(tester, _key('phone_code_resend'));
+
+      expect(h.repo.sendPhoneCodeCalls, <String>['+380931112233']);
+      expect(find.text(l10n.errAppCheckUnavailable), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('10 wrong passwords lock the step (banner, CTA off)', (

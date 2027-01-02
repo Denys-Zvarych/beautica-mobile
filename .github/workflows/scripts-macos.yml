@@ -27,6 +27,8 @@ on:
       - 'ios/**'
       - 'pubspec.yaml'
       - 'release-notes/whatsnew-uk'
+      # read by api_certificate_probe_test.sh
+      - 'assets/certs/**'
 
 permissions:
   contents: read

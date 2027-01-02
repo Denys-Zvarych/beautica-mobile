@@ -277,6 +277,39 @@ void main() {
       await pumpPastVelvetSnack(tester);
     });
 
+    // Phase 797 (D3) — App Check refused / unavailable, and offline.
+    final AppLocalizations uk = lookupAppLocalizations(const Locale('uk'));
+    for (final (String name, Failure failure, String copy)
+        in <(String, Failure, String)>[
+          (
+            '403 APP_CHECK_FAILED',
+            const PhoneIdentityFailure(
+              code: PhoneIdentityErrorCode.appCheckFailed,
+            ),
+            uk.errAppCheckFailed,
+          ),
+          (
+            '503 APP_CHECK_UNAVAILABLE',
+            const PhoneIdentityFailure(
+              code: PhoneIdentityErrorCode.appCheckUnavailable,
+            ),
+            uk.errAppCheckUnavailable,
+          ),
+          ('offline', const NetworkFailure(), uk.errNetwork),
+        ]) {
+      testWidgets('A2. a code send refused with $name shows its copy and does '
+          'not navigate', (tester) async {
+        final _Out out = _Out();
+        out.repo.requestChangePasswordOtpResult = failure;
+        await _open(tester, hasPassword: true, outIn: out);
+        await tester.tap(find.byKey(const ValueKey<String>('step_up_forgot')));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('change-password|'), findsNothing);
+        expectVelvetSnack(copy, variant: VelvetSnackVariant.error);
+        await pumpPastVelvetSnack(tester);
+      });
+    }
+
     testWidgets('A2. a double tap on «Забули пароль?» sends one code', (
       tester,
     ) async {

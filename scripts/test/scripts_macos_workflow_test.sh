@@ -35,7 +35,7 @@ in_paths() { grep -Fqx -- "$1" <<< "$PATHS"; }
 
 # R38/R39/R51: filter entries that cover inputs of tests the job runs.
 for p in '.shellcheckrc' '.github/workflows/scripts-macos.yml' '.github/workflows/promotion-source.yml' 'scripts/**' 'tool/ci/**' \
-         '.github/workflows/pr-validate.yml' 'ios/**' 'pubspec.yaml' 'release-notes/whatsnew-uk'; do
+         '.github/workflows/pr-validate.yml' 'ios/**' 'pubspec.yaml' 'release-notes/whatsnew-uk' 'assets/certs/**'; do
   in_paths "$p" && ok "paths has $p" || bad "push.paths is missing $p (R38/R39)"
 done
 

@@ -1636,6 +1636,28 @@ void main() {
       );
     });
 
+    // Phase 797 (D3).
+    testWidgets('Q2b. 403 APP_CHECK_FAILED on send code shows the App Check '
+        'copy on the phone step', (WidgetTester tester) async {
+      final repo = await _pumpValid(
+        tester,
+        advanceToDetails: false,
+        configure: (r) =>
+            r.sendRegistrationCodeFailure = const PhoneIdentityFailure(
+              code: PhoneIdentityErrorCode.appCheckFailed,
+            ),
+      );
+      final l10n = AppLocalizations.of(
+        tester.element(find.byType(AcceptInviteScreen)),
+      );
+
+      await _sendCode(tester);
+
+      expect(repo.sendRegistrationCodeCalls, <String>[_kInvitedPhone]);
+      expect(_codeField, findsNothing);
+      expect(find.text(l10n.errAppCheckFailed), findsOneWidget);
+    });
+
     testWidgets('Q3. 409 PHONE_ALREADY_REGISTERED on the code step returns '
         'to the phone step with the copy; no password form', (
       WidgetTester tester,

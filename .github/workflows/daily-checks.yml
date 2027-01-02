@@ -1,0 +1,92 @@
+name: daily-checks
+
+# Phase 787 part 2 (docs/mobile-phases/phase-787-release-sms-check.md). The log is public and
+# says only A1 and C1; what they mean is in the private runbook.
+#
+# * Runs only from the default branch (`schedule`) or by hand; never for a pull request.
+# * a1 reads its own copy of google-services.json from environment `app-check-probe`
+#   (branch rule: main). No other workflow file may name that environment; on any change of
+#   the file update both secrets. The environment must exist before this file reaches main.
+# * c1 has no environment and no secret.
+# * `self_test_wrong_app` (by hand only) proves that red is red: A1 asks for a made-up app.
+
+on:
+  schedule:
+    # GitHub starts schedules hours late: nothing may depend on the hour.
+    - cron: '20 6 * * *'
+  workflow_dispatch:
+    inputs:
+      self_test_wrong_app:
+        description: 'Self-test: ask for a made-up app id (the run must be red)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# The event is in the group: a run by hand does not push out the scheduled one.
+concurrency:
+  group: daily-checks-${{ github.event_name }}
+  cancel-in-progress: false
+
+jobs:
+  a1:
+    name: A1
+    if: github.repository == 'Denys-Zvarych/beautica-mobile'
+    runs-on: ubuntu-24.04
+    environment: app-check-probe
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          persist-credentials: false
+
+      - name: Prepare
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.BEAUTICA_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          umask 077
+          gs="$RUNNER_TEMP/google-services.json"
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ] ||
+             ! printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > "$gs" 2>/dev/null; then
+            echo "::error::A1: setup failed (file)"
+            exit 1
+          fi
+          # A file of another project could be green here (D11). Its output is not printed.
+          if ! ./scripts/ci/check_google_services.sh "$gs" config/env/prod.json > /dev/null 2>&1; then
+            echo "::error::A1: setup failed (project)"
+            exit 1
+          fi
+
+      - name: A1
+        env:
+          SELF_TEST: ${{ inputs.self_test_wrong_app }}
+        run: |
+          if [ "$SELF_TEST" = "true" ]; then
+            ./scripts/ci/app_check_probe.sh "$RUNNER_TEMP/google-services.json" daily --wrong-app
+          else
+            ./scripts/ci/app_check_probe.sh "$RUNNER_TEMP/google-services.json" daily
+          fi
+
+      - name: Remove the file
+        if: always()
+        run: rm -f "$RUNNER_TEMP/google-services.json"
+
+  c1:
+    name: C1
+    if: github.repository == 'Denys-Zvarych/beautica-mobile'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4
+        with:
+          persist-credentials: false
+
+      - name: C1
+        run: ./scripts/ci/api_certificate_probe.sh
