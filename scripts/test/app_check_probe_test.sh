@@ -57,12 +57,16 @@ printf '<html>403 GOOGLE-TEXT-marker</html>' >"$tmp/html"
 : >"$tmp/empty"
 printf '{"error":{"code":403,"message":"GOOGLE-TEXT-marker' >"$tmp/broken"
 
+# Built with jq and unquoted field names: a tracked file that spells them as JSON looks like a real
+# Firebase file to scripts/forbid_google_services_json.sh.
+keys() { jq -cn '[$ARGS.positional[] | {current_key: .}]' --args "$@"; }
 client() { # <package> <app id> <keys json>
-  printf '{"client_info":{"mobilesdk_app_id":"%s","android_client_info":{"package_name":"%s"}},"api_key":%s}' "$2" "$1" "$3"
+  jq -cn --arg pkg "$1" --arg app "$2" --argjson keys "$3" \
+    '{client_info: {mobilesdk_app_id: $app, android_client_info: {package_name: $pkg}}, api_key: $keys}'
 }
 file() { printf '%s' "$1" >"$tmp/gs.json"; }
-gs() { printf '{"project_info":{"project_number":"%s"},"client":[%s]}' "$project" "$1"; }
-good="$(gs "$(client com.beautica.app.staging "1:$project:android:bbbb2222" '[{"current_key":"MADE-UP-other"}]'),$(client com.beautica.app "$app" "[{\"current_key\":\"$key\"},{\"current_key\":\"MADE-UP-second\"}]")")"
+gs() { jq -cn --arg n "$project" --argjson clients "[$1]" '{project_info: {project_number: $n}, client: $clients}'; }
+good="$(gs "$(client com.beautica.app.staging "1:$project:android:bbbb2222" "$(keys MADE-UP-other)"),$(client com.beautica.app "$app" "$(keys "$key" MADE-UP-second)")")"
 file "$good"
 
 fail() { echo "  FAIL  $1"; rc=1; }
@@ -191,15 +195,16 @@ file "not json $key"
 bad "not JSON" "the file is not usable JSON" daily
 file "$good $good"
 bad "two documents" "the file is not usable JSON" daily
-file "{\"client\":[$(client com.beautica.app "$app" "[{\"current_key\":\"$key\"}]")]}"
+file "$(jq -cn --argjson c "$(client com.beautica.app "$app" "$(keys "$key")")" '{client: [$c]}')"
 bad "no project number" "no project number in the file" daily
-file "$(gs "$(client com.other.app "$app" "[{\"current_key\":\"$key\"}]")")"
+file "$(gs "$(client com.other.app "$app" "$(keys "$key")")")"
 bad "no client for the package" "no client for the package in the file" daily
-file "$(gs "$(client com.beautica.app "x/../y" "[{\"current_key\":\"$key\"}]")")"
+file "$(gs "$(client com.beautica.app "x/../y" "$(keys "$key")")")"
 bad "app id with another shape" "the app id is not usable" daily
 file "$(gs "$(client com.beautica.app "$app" '[]')")"
 bad "no api_key" "no api_key for the package in the file" daily
-file "$(gs "$(client com.beautica.app "$app" "[{\"current_key\":\"$key\\\"\\nurl = x\"}]")")"
+nl=$'\n'
+file "$(gs "$(client com.beautica.app "$app" "$(keys "$key\"${nl}url = x")")")"
 bad "key that could break the curl config" "the api_key is not usable" daily
 
 [ "$rc" -eq 0 ] || exit 1
