@@ -1572,6 +1572,83 @@ String mutate(String text, String from, String to) {
   return text.replaceFirst(from, to);
 }
 
+// --- 787 D18 step A1 ---------------------------------------------------------
+
+const String _a1Run =
+    './scripts/ci/app_check_probe.sh android/app/google-services.json release';
+
+List<String> appCheckStepViolations(String text) {
+  final Workflow w = Workflow(text);
+  final List<String> v = <String>[];
+  final List<WorkflowStep> steps = w.steps('build');
+  // `defaults.run.shell: bash {0} || true` would turn a red A1 green.
+  if (w.top('defaults') >= 0 || w.jobField('build', 'defaults') != null) {
+    v.add('no `defaults` at the top or in job build');
+  }
+  // One reader of the secret, at any level of the file.
+  final int readers = w.lines
+      .where(
+        (String l) =>
+            !_isNoise(l) &&
+            // GitHub ignores case in `secrets.` and in the name.
+            l.toLowerCase().contains('secrets.$_gsSecret'.toLowerCase()),
+      )
+      .length;
+  if (readers != 1) {
+    v.add('secrets.$_gsSecret must stand in exactly one line, found $readers');
+  }
+  for (final String form in <String>[
+    r'secrets\[',
+    r'toJSON\(\s*secrets',
+    r'secrets:\s*inherit',
+  ]) {
+    final RegExp re = RegExp(form, caseSensitive: false);
+    if (w.lines.any((String l) => !_isNoise(l) && re.hasMatch(l))) {
+      v.add('forbidden way to read secrets: $form');
+    }
+  }
+  final List<int> found = <int>[
+    for (int i = 0; i < steps.length; i++)
+      if (steps[i].field('name') == 'A1') i,
+  ];
+  if (found.length != 1) {
+    return <String>[...v, 'expected one step `A1` in build, got $found'];
+  }
+  final int a1 = found.single;
+  final WorkflowStep s = steps[a1];
+  // Exact: no `||`, no `if` around it, no daily mode, no self-test.
+  if (s.field('run') != _a1Run) v.add('A1 must run exactly `$_a1Run`');
+  // Nothing else: no `if`, `continue-on-error`, `env`, `shell`, `uses`.
+  final List<String> keys = <String>[
+    for (final String l in s.lines)
+      if (!_isNoise(l) && _indent(l) == s.fieldIndent)
+        l.trim().split(':').first,
+  ];
+  if (keys.join(',') != 'name,timeout-minutes,run') {
+    v.add('A1 must have exactly name, timeout-minutes, run: $keys');
+  }
+  if (s.field('timeout-minutes') != '5') v.add('A1 needs timeout-minutes: 5');
+  if (w.jobField('build', 'continue-on-error') != null) {
+    v.add('job build must have no `continue-on-error`');
+  }
+  final int sentry = steps.indexWhere(
+    (WorkflowStep e) => (e.field('run') ?? '').contains('sentry_dart_plugin'),
+  );
+  final int stored = steps.lastIndexWhere(
+    (WorkflowStep e) => _uses(e, 'actions/upload-artifact') && !e.has('if'),
+  );
+  final int always = steps.indexWhere(
+    (WorkflowStep e) => _isAlways(e.field('if')),
+  );
+  if (sentry < 0 || stored < 0 || a1 < sentry || a1 < stored) {
+    v.add('A1 must run after the stored files and the Sentry upload');
+  }
+  if (always < 0 || a1 > always) {
+    v.add('A1 must run before the first always() step');
+  }
+  return v;
+}
+
 void main() {
   late String wf;
   late String manifest;
@@ -1652,6 +1729,10 @@ void main() {
     test('797 D2: google-services.json project is checked against prod.json, '
         'blocking, before any upload', () {
       expect(firebaseProjectViolations(wf), isEmpty);
+    });
+    test('787 D18: step A1 in build, release mode, after the stored files; '
+        'one reader of the Firebase secret', () {
+      expect(appCheckStepViolations(wf), isEmpty);
     });
     test('D13: built AAB is checked for google_app_id after resolve, '
         'before verify', () {
@@ -2208,6 +2289,112 @@ void main() {
         ),
       );
     });
+
+    // --- 787 D18 step A1 ---------------------------------------------------
+    const String a1Step =
+        '      - name: A1\n'
+        '        timeout-minutes: 5\n'
+        '        run: $_a1Run\n';
+    void a1Red(String from, String to) =>
+        red(appCheckStepViolations, mutate(wf, from, to));
+
+    test('787: step A1 removed', () => a1Red(a1Step, ''));
+    test('787: step A1 moved before the stored files', () {
+      final String moved = mutate(
+        mutate(wf, a1Step, ''),
+        '      - name: Upload AAB\n',
+        '$a1Step\n      - name: Upload AAB\n',
+      );
+      red(appCheckStepViolations, moved);
+    });
+    test('787: step A1 with if: always()', () {
+      a1Red(a1Step, '$a1Step        if: always()\n');
+    });
+    test('787: step A1 with continue-on-error', () {
+      a1Red(a1Step, '$a1Step        continue-on-error: true\n');
+    });
+    test('787: step A1 neutralised with || true', () {
+      a1Red('run: $_a1Run', 'run: $_a1Run || true');
+    });
+    test('787: step A1 in daily mode', () {
+      a1Red('run: $_a1Run', 'run: ${_a1Run.replaceFirst('release', 'daily')}');
+    });
+    test('787: step A1 asks for the made-up app', () {
+      a1Red('run: $_a1Run', 'run: $_a1Run --wrong-app');
+    });
+    test('787: step A1 without a time limit', () {
+      a1Red(a1Step, a1Step.replaceFirst('        timeout-minutes: 5\n', ''));
+    });
+    test('787: the Firebase secret also at job level', () {
+      a1Red(
+        '      SENTRY_ORG: beautica\n',
+        '      SENTRY_ORG: beautica\n'
+            '      GS: \${{ secrets.$_gsSecret }}\n',
+      );
+    });
+    test('787: every secret handed over at once', () {
+      a1Red(
+        '      SENTRY_ORG: beautica\n',
+        '      SENTRY_ORG: beautica\n      ALL: \${{ toJSON(secrets) }}\n',
+      );
+    });
+
+    test('787: step A1 with its own shell', () {
+      a1Red(a1Step, '$a1Step        shell: bash {0} || true\n');
+    });
+    const String shellDefaults =
+        'defaults:\n  run:\n    shell: bash {0} || true\n';
+    test('787: a default shell for every job', () {
+      a1Red('\njobs:\n', '\n$shellDefaults\njobs:\n');
+    });
+    test('787: a default shell for job build', () {
+      a1Red(
+        '    name: Build + verify signed AAB\n',
+        '    name: Build + verify signed AAB\n'
+            '    defaults:\n      run:\n        shell: bash {0} || true\n',
+      );
+    });
+    test('787: step A1 with a long time limit', () {
+      a1Red(a1Step, a1Step.replaceFirst('minutes: 5', 'minutes: 360'));
+    });
+    test('787: job build made non-blocking', () {
+      a1Red(
+        '    name: Build + verify signed AAB\n',
+        '    name: Build + verify signed AAB\n    continue-on-error: true\n',
+      );
+    });
+    // One more line at job level; the message proves which detector is red.
+    void jobLine(String name, String line, String message) {
+      test(name, () {
+        expect(
+          appCheckStepViolations(
+            mutate(
+              wf,
+              '      SENTRY_ORG: beautica\n',
+              '      SENTRY_ORG: beautica\n      $line\n',
+            ),
+          ),
+          contains(contains(message)),
+        );
+      });
+    }
+
+    jobLine(
+      '787: second reader of the Firebase secret, other case',
+      'GS: \${{ SECRETS.beautica_google_services_json_base64 }}',
+      'must stand in exactly one line',
+    );
+    jobLine(
+      '787: every secret at once, other case',
+      r'ALL: ${{ ToJson(Secrets) }}',
+      'toJSON',
+    );
+    jobLine(
+      '787: a secret read by index',
+      r"ONE: ${{ secrets['SENTRY_AUTH_TOKEN'] }}",
+      r'secrets\[',
+    );
+    jobLine('787: secrets inherited', 'secrets: inherit', 'inherit');
 
     // --- D13 Firebase config ---------------------------------------------
     const String gsEnv =

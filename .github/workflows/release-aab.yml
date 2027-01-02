@@ -351,6 +351,13 @@ jobs:
           fi
           echo "Dart symbols + obfuscation map uploaded for $SENTRY_RELEASE (dist $SENTRY_DIST)"
 
+      # 787 D18: a step of this job, not a job of its own, so a re-run builds with the new
+      # secret. After the stored files; no `if:`, so a dry run has it too. Red stops the
+      # upload to Play; what the output means is in the private runbook.
+      - name: A1
+        timeout-minutes: 5
+        run: ./scripts/ci/app_check_probe.sh android/app/google-services.json release
+
       - name: Upload verification report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4
